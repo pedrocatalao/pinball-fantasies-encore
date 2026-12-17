@@ -76,6 +76,31 @@ void TableScreen::attach(Engine& engine) {
             art.shape[static_cast<std::size_t>(q) * pixels + static_cast<std::size_t>(y) * art.w + x] = 1;
     art_.push_back(std::move(art));
   }
+  if (!bats.empty()) {
+    engine.onFlipperDrawn = [this](u16 record, u16, u16 now) { drawBat(record, now); };
+    for (const FlipperArt& art : art_) drawBat(art.record, 0);
+  }
+}
+
+void TableScreen::drawBat(u16 record, u16 picture) {
+  for (std::size_t which = 0; which < art_.size() && which < bats.size(); ++which) {
+    const FlipperArt& art = art_[which];
+    if (art.record != record || bats[which].empty() || art.steps < 2) continue;
+    // the table's picture again where the flipper swings, then the bat for how far it has
+    for (int y = art.y; y < art.y + art.h && y < TableData::kHeight; ++y)
+      for (int x = art.x; x < art.x + art.w && x < kWidth; ++x) {
+        const std::size_t at = static_cast<std::size_t>(y) * kWidth + x;
+        picture_[at] = data_.playfield[at];
+      }
+    const int last = static_cast<int>(bats[which].size()) - 1;
+    const Bat& bat = bats[which][static_cast<std::size_t>(std::min((picture * last + (art.steps - 1) / 2) / (art.steps - 1), last))];
+    for (int y = 0; y < bat.height; ++y)
+      for (int x = 0; x < bat.width; ++x) {
+        const u8 colour = bat.pixels[static_cast<std::size_t>(y) * bat.width + x];
+        const int tx = bat.x + x, ty = bat.y + y;
+        if (colour != 0 && tx >= 0 && ty >= 0 && tx < kWidth && ty < TableData::kHeight) picture_[static_cast<std::size_t>(ty) * kWidth + tx] = colour;
+      }
+  }
 }
 
 /// Once the table has started, what the pictures drawn again at high resolution need of it is

@@ -553,20 +553,23 @@ class PartyLand : public Flow {
  public:
   explicit PartyLand(ByteView prg);
 
- private:
-  u8& lightState(u8 light) { return B(static_cast<u16>(party::var::lightStates + light)); }
+ protected:  // (for Ignition, which is this table with other rules: engine/dreams)
+  void drained();         // cs:0215
+  void newGameTable();    // cs:000b
+  void clearBall() override;              // cs:00aa
+  void everyFrame();      // cs:2ab1
+  void scored();
   using Flow::placeBall;
   void placeBall(party::Spot at) { placeBall(at.x, at.y); }
+
+ private:
+  u8& lightState(u8 light) { return B(static_cast<u16>(party::var::lightStates + light)); }
   void raise(party::Gate gate) { patchMask(gate.segment, gate.at, gate.raised, gate.width, gate.rows); }
   void drop(party::Gate gate) { patchMask(gate.segment, gate.at, gate.dropped, gate.width, gate.rows); }
 
-  void newGameTable();    // cs:000b
   void clearScores();     // cs:0054
   void savePlayer(u16 player) override;   // cs:0e83
   void restorePlayer() override;          // cs:0d48
-  void clearBall() override;              // cs:00aa
-  void everyFrame();      // cs:2ab1
-  void drained();         // cs:0215
   void bindRules();       // PartyLandRules.cpp
   void bindSteps();
 
@@ -601,7 +604,6 @@ class PartyLand : public Flow {
   /// The bonus goes up by an amount, once for each of its multiplier (cs:154e and its like).
   void addBonus(u16 amount);
   /// The usual end of a score: the display goes back to showing it.
-  void scored();
 };
 
 }  // namespace encore

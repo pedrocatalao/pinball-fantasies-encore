@@ -405,6 +405,17 @@ class Engine : public Program {
   std::array<std::vector<u8>, 4u>& videoMemory() { return video_; }
 
   /// The video card's colours as the table has set them: 256 of red, green, blue, 0-63.
+  /// Run before each of the ball's sub-steps, where set: for walls that come and go (engine/dreams).
+  std::function<void()> beforeProbe;
+  /// Run after each of the display's steps, where set: to show something else in its place
+  /// (engine/dreams).
+  std::function<void()> afterDisplay;
+  /// Whether a bumper or kicker scores what its record says (engine/dreams: no, its rules do).
+  bool bumpersScore = true;
+  /// Every stretch of the table on slope 0: for masks put in after the program's own (engine/dreams).
+  void flattenSlopes() {
+    for (auto& out : slopes_) std::fill(out.begin(), out.end(), u8{0});
+  }
   const std::array<u8, 768>& colours() const { return dac_; }
   std::array<u8, 768>& colours() { return dac_; }
 

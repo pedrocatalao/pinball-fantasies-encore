@@ -11,6 +11,7 @@
 #include <span>
 #include <vector>
 
+#include "engine/dreams/DreamsSpike.h"
 #include "data/GameFiles.h"
 #include "game/Art.h"
 #include "game/Release.h"
@@ -34,6 +35,9 @@ namespace encore {
 
 struct AppOptions {
   std::optional<std::filesystem::path> dataDir;
+  /// A developer's trial: Pinball Dreams' Ignition laid over the first table, read from this
+  /// folder rather than one beside the game's own, and opened at once (engine/dreams).
+  std::optional<std::filesystem::path> dreamsSpike;
   int table = 0;           ///< open a table directly (1..4), or 0 to start with the intro
   bool fullscreen = false;
   bool skipIntro = false;
@@ -147,7 +151,12 @@ class App {
   bool portableError_ = false; ///< the last change of it failed, which the options are yet to show
   std::unique_ptr<encore::Front> intro_;
   std::unique_ptr<encore::TableGame> table_;
-  int tableIndex_ = 0;  ///< which table is open
+  std::optional<encore::DreamsSpike> dreams_;  ///< Ignition, where Pinball Dreams' files are
+  int tableIndex_ = 0;  ///< which table is open: 0 to 3, or encore::Front::kIgnition
+  std::optional<bool> hdBeforeIgnition_;  ///< the HD pictures' setting, held while Ignition is open
+  /// The redrawn pictures are the four tables' own: off for Ignition, and back after it.
+  void holdHd(bool ignition);
+  bool onIgnition() const { return tableIndex_ == encore::Front::kIgnition; }
   struct Stats {
     double update = 0, draw = 0, wait = 0, worst = 0, seconds = 0;
     int frames = 0;

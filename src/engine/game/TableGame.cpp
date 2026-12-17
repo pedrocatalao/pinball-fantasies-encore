@@ -1,3 +1,5 @@
+#include "engine/dreams/DreamsSpike.h"
+#include "engine/dreams/Ignition.h"
 #include "engine/game/TableGame.h"
 
 #include <algorithm>
@@ -108,16 +110,24 @@ bool same(const HighScores& a, const HighScores& b) {
 
 TableGame::TableGame(ByteView prg, ByteView module, int table, const Setup& setup)
     : options_(setup.options), music_(48000) {
-  engine_ = make(prg, table);
+  if (setup.dreams)
+    engine_ = std::make_unique<Ignition>(prg, *setup.dreams);
+  else
+    engine_ = make(prg, table);
   if (setup.picture) {
     screen_ = std::make_unique<TableScreen>(Bytes(prg.begin(), prg.end()), table);
     screen_->keepTopRow = true;
     screen_->artBehindPlunger = true;
   }
+  if (setup.dreams) module = setup.dreams->music();
   if (!music_.load(module)) throw DataError("the table's music is not a module");
   music_.holdOnStop = true;
   link_ = std::make_unique<TableMusic>(*engine_, music_);
   music_.conductor = link_.get();
+  if (setup.dreams) {
+    link_->foreign = &static_cast<Ignition&>(*engine_).module();
+    music_.setClock(link_->foreign->clock);
+  }
   engine_->sound = link_.get();
   engine_->pollCallsMusic = false;
   engine_->refuseFewerPlayers = true;
@@ -127,6 +137,14 @@ TableGame::TableGame(ByteView prg, ByteView module, int table, const Setup& setu
   engine_->wholeGains = true;
   engine_->amended = true;
   engine_->seedChance(setup.seed);
+  if (setup.dreams) {
+    setup.dreams->lay(*engine_);
+    if (screen_) {
+      screen_->replacePlayfield(setup.dreams->picture());
+      screen_->bats = setup.dreams->bats();
+      screen_->replaceBall(setup.dreams->ball());
+    }
+  }
   if (screen_) screen_->attach(*engine_);
 
   Engine::Options o;
@@ -142,6 +160,7 @@ TableGame::TableGame(ByteView prg, ByteView module, int table, const Setup& setu
   o.mono = options_.mono;
   const auto best = packed(setup.highScores);
   engine_->start(o, best);
+  if (setup.dreams) setup.dreams->colour(*engine_);
   if (options_.angle == Angle::Higher) engine_->setAngle(angles::higher);
   // what the table this one's game was started on had that the game would not be the same without
   const Recording::Carry& carry = setup.carry;

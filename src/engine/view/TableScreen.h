@@ -60,6 +60,18 @@ class TableScreen {
   void attach(Engine& engine);
   /// The picture's first row as the artwork has it; the original rubs it out as the table starts.
   bool keepTopRow = false;
+  /// Another table's picture in this one's place, before attach (engine/dreams).
+  void replacePlayfield(Bytes picture) { data_.playfield = std::move(picture); }
+  /// Another ball than the table's program draws (engine/dreams).
+  void replaceBall(BallSprite ball) { ball_ = std::move(ball); }
+  /// One picture of a flipper to lay over the table's own: palette numbers, nought for none.
+  struct Bat {
+    int x = 0, y = 0, width = 0, height = 0;
+    Bytes pixels;
+  };
+  /// For a picture the flippers' own pictures do not belong to (engine/dreams): for each flipper,
+  /// its pictures from at rest to raised, shown in place of the table's. Set before attach.
+  std::vector<std::vector<Bat>> bats;
   /// The artwork where the plunger has moved down from, rather than the dark the original leaves.
   bool artBehindPlunger = false;
 
@@ -107,6 +119,7 @@ class TableScreen {
   void sharedFlipper(const FlipperArt& art, HdSprite& sprite) const;
   void lampsLit(Engine& engine, int lamps, std::array<bool, 256>& lit) const;
 
+  void drawBat(u16 record, u16 picture);
   TableData data_;
   int table_ = 0;  ///< 0 to 3
   BallSprite ball_;

@@ -22,9 +22,6 @@ constexpr u16 kPeriods[16 * 36] = {
 constexpr u8 kSine[32] = {0x00, 0x18, 0x31, 0x4a, 0x61, 0x78, 0x8d, 0xa1, 0xb4, 0xc5, 0xd4, 0xe0, 0xeb, 0xf4, 0xfa, 0xfd,
                           0xff, 0xfd, 0xfa, 0xf4, 0xeb, 0xe0, 0xd4, 0xc5, 0xb4, 0xa1, 0x8d, 0x78, 0x61, 0x4a, 0x31, 0x18};
 
-/// The Amiga's clock, as the driver has it (cs:1001): a period is so many of its beats.
-constexpr u32 kClock = 0x361f0f;
-
 /// A module of 31 samples, as the driver tells one (cs:077a): the sum of its mark's two
 /// words, "M.K." or "FLT4".
 constexpr u16 kMarkMK = 0x5c98, kMarkFLT4 = 0x809a;
@@ -188,7 +185,7 @@ bool MusicDriver::load(ByteView mod) {
 
 u32 MusicDriver::stepFor(int period) const {
   if (period <= 0) return 0;
-  const u32 perSecond = kClock / static_cast<u32>(period);  // whole sample bytes a second, as the driver's first division
+  const u32 perSecond = clock_ / static_cast<u32>(period);  // whole sample bytes a second, as the driver's first division
   return static_cast<u32>((u64{perSecond} << 16) / static_cast<u32>(rate_));
 }
 
@@ -247,6 +244,12 @@ void MusicDriver::effect(u8 sample, u8 note, u8 volume, u8 channel) {
   asked_.push_back({sample, note, volume, channel, stamp_});
 }
 
+void MusicDriver::effectAt(u8 sample, u16 period, u8 volume, u8 channel) {
+  std::lock_guard lock(mutex_);
+  if (!loaded_ || channel < 1 || channel > 4) return;
+  asked_.push_back({sample, 13, volume, channel, stamp_, period});  // (a note to start it by)
+}
+
 void MusicDriver::stampTime(double seconds) {
   std::lock_guard lock(mutex_);
   stamp_ = seconds;
@@ -272,6 +275,10 @@ void MusicDriver::startEffect(const Asked& a) {
     *to = {c, a.channel <= 2, ++voicesStarted_};
   }
   trigger(c, a.sample, a.note, a.volume ? modEffect::setVolume : 0, a.volume);
+  if (a.period != 0) {
+    c.period = static_cast<i16>(a.period);
+    c.step = stepFor(c.period);
+  }
   c.byEffect = true;
 }
 

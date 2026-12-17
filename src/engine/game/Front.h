@@ -10,6 +10,7 @@
 #include <array>
 #include <coroutine>
 #include <exception>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -135,17 +136,27 @@ constexpr u8 letterDark = 0x0e;
 
 }  // namespace intro
 
+/// A banner of this version's own for the menu, as the four tables' are: 440 dots across and 95
+/// down, each dot half as wide as it is tall. The menu brings it down to the sixteen colours a
+/// banner has, most of which the panel beside it needs as they are.
+struct MenuBanner {
+  static constexpr int kWidth = 440, kRows = 95;
+  std::array<u8, 768> colours{};  ///< 6 bits a part, as the video card takes them
+  Bytes dots;                     ///< each one of `colours`
+};
+
 class Front {
  public:
   static constexpr int kWidth = 640, kHeight = 480;
 
   /// `prg` is INTRO.PRG; `module` is INTRO.MOD the first time and MOD2.MOD after a table.
   /// `returningFrom` is the table come back from (0 to 3), or -1 the first time, which shows
-  /// the slides. `scores` are the four tables' best scores, for its pages of them.
+  /// the slides. `dreams` is Ignition's banner, where Pinball Dreams' files are: it adds a page of its own,
+  /// reached from the banners with the left and right arrows. `scores` are the four tables' best scores, for its pages of them.
   /// `portableLock` says why PORTABLE cannot be changed, if it cannot, and `portableError`
   /// that the last change of it failed (shown as its value the next time the options open).
   Front(ByteView prg, ByteView module, const Config& config, int returningFrom,
-        PortableLock portableLock = PortableLock::None, bool portableError = false);
+        PortableLock portableLock = PortableLock::None, bool portableError = false, const MenuBanner* dreams = nullptr);
   ~Front();
   Front(const Front&) = delete;
   Front& operator=(const Front&) = delete;
@@ -153,22 +164,27 @@ class Front {
   void key(Key key, bool down);
 
   /// What the menu is showing: the slides or a page in place of the banners, the four tables'
-  /// banners, or the options.
-  enum class View { Page, Banners, Options };
+  /// banners, the options, or Pinball Dreams' page.
+  enum class View { Page, Banners, Options, Dreams };
   View view() const;
   /// A frame round one table's banner, for choosing with a controller. Moving it on to a
   /// banner of the other pair brings that pair up.
   void showCursor(bool on) { cursor_ = on; }
   bool cursorShown() const { return cursor_; }
+  /// (With Dreams there, moving it past either end of the four brings Dreams' page up.)
   void moveCursor(int by);
-  void setCursor(int table) { selected_ = table; }
+  void setCursor(int table) {
+    if (table >= 0 && table < kIgnition) selected_ = table;
+  }
   /// The panel's instructions name a controller's buttons, or (as the program has them) keys.
   void setPadText(PadStyle style);
   int cursorTable() const { return selected_; }
 
+  static constexpr int kIgnition = 4;  ///< Pinball Dreams' first table, after the four
+
   struct Action {
     enum class Kind { None, OpenTable, SaveOptions, Quit } kind = Kind::None;
-    int table = 0;  ///< 0 to 3
+    int table = 0;  ///< 0 to 3, or kIgnition
   };
   /// One frame, a sixtieth of a second.
   Action frame();
@@ -278,6 +294,7 @@ class Front {
   Task banners(u16 which);         ///< cs:2572
   Task rubOutBanners();            ///< cs:25bc
   Task page();                     ///< cs:3218
+  Task dreamsPage();               ///< (this version) Pinball Dreams' banners, on a page of their own
   Task optionsMenu();              ///< cs:43f4
   Task chooseOptions();            ///< cs:3f4d
   Task say(u16 y, u16 x, u16 text);  ///< cs:42de
@@ -310,6 +327,11 @@ class Front {
   MusicDriver music_;
   Options options_, saved_;
   int returningFrom_;
+  std::optional<MenuBanner> dreams_;
+  std::array<u8, 48> bannerColours_{};  ///< Ignition's banner's sixteen, and its dots in them
+  Bytes bannerDots_;
+  void reduceBanner();
+  void bannerRow(int row);  ///< a row of Ignition's banner, where the upper banner is
   std::array<std::vector<u8>, 4> planes_;
   std::array<u8, 4> latch_{};
   u8 planeMask_ = 0x0f, readPlane_ = 0, setReset_ = 0, enableSetReset_ = 0;
@@ -353,9 +375,10 @@ class Front {
   bool wantOptions_ = false;       ///< cs:486d
   int optionRow_ = 0;              ///< cs:3f4b
   PadStyle padText_ = PadStyle::Keys;
-  std::array<std::array<u8, 120>, 2> keyText_{};  ///< the panel's two texts as the program has them
+  std::array<std::array<u8, 120>, 3> keyText_{};  ///< the panel's texts as the program has them, and Dreams' page's
   bool inOptions_ = false;
   bool cursor_ = false;            ///< the controller's frame round a banner
+  bool onDreams_ = false;          ///< Dreams' page is up
   int selected_ = 0;               ///< the table it is round, 0 to 3
   void drawCursor(u8* frame, HdFrame* hd) const;
   /// The options' two pages of text: the original's (ds:4e40), its six options and a line more

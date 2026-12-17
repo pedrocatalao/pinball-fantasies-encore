@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Disassembles the game's programs into re/fantasy: per program, the segment map, a raw and an
 annotated listing of each code segment, and a hex dump of every other segment.
-  python3 re/disasm.py <the game's folder>"""
+  python3 re/disasm.py <the game's folder> [out folder, default re/fantasy]"""
 import re, struct, subprocess, sys, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 
@@ -105,4 +105,5 @@ def main(game, out):
         (out / f'{name}_segments.txt').write_text('\n'.join(lines) + '\n')
         print(lines[0], f'{len(segs)} segments, code: {" ".join(f"{s:04x}" for s in sorted(code))}')
 
-main(pathlib.Path(sys.argv[1]), pathlib.Path(__file__).parent / 'fantasy')
+main(pathlib.Path(sys.argv[1]),
+     pathlib.Path(sys.argv[2]) if len(sys.argv) > 2 else pathlib.Path(__file__).parent / 'fantasy')

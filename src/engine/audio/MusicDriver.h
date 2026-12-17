@@ -71,6 +71,12 @@ class MusicDriver : public SoundDriver {
   Conductor* conductor = nullptr;
 
   void effect(u8 sample, u8 note, u8 volume, u8 channel) override;
+  /// The same at a period of its own, which need not be a note's.
+  void effectAt(u8 sample, u16 period, u8 volume, u8 channel);
+  /// How many beats a second a period is counted in, where not the Amiga's (engine/dreams:
+  /// Pinball Dreams' driver counts it faster, and so sounds higher). Before it plays.
+  void setClock(u32 clock) { clock_ = clock; }
+  static constexpr u32 kAmigaClock = 0x361f0f;  ///< (the Amiga's, as the driver has it: cs:1001)
   u8 jump(u16 position) override;
   void volume(u16 level) override;
   void stop() override;
@@ -133,6 +139,7 @@ class MusicDriver : public SoundDriver {
   struct Asked {  ///< an effect waiting to be heard
     u8 sample = 0, note = 0, volume = 0, channel = 0;
     double when = -1;  ///< the moment it belongs to, or -1: at once
+    u16 period = 0;    ///< or nought: the note's own
   };
   struct Voice {  ///< an effect cut off by the next, playing on to its end
     Channel c;
@@ -167,6 +174,7 @@ class MusicDriver : public SoundDriver {
   std::atomic<u32> ticks_{0};
   u16 master_ = 0xff;
   bool held_ = false;                     ///< stopped by this version's pause
+  u32 clock_ = kAmigaClock;
   bool playing_ = false, loaded_ = false;
   std::atomic<bool> balanced_{true};
   /// The balanced mixing's tone: a little more bass and treble, the middle as it is. Two

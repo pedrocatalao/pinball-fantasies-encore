@@ -63,6 +63,7 @@ void Engine::physicsSteps() {
       W(at::spin) = (spin & 1) ? static_cast<u16>(-spin) : spin;
     }
     spinDue_ = false;
+    if (beforeProbe) beforeProbe();
     if (probeBall()) bounce();
     nudgeAndFlippers();
     integrate();
@@ -402,8 +403,10 @@ void Engine::bumperEvent() {
   if (B(at::bumperPending) == 0) return;
   B(at::bumperPending) = 0;
   const u16 record = W(at::bumperRecord);
-  addScore(A(at::score), static_cast<u16>(record + 2));
-  B(at::scoredThisBall) = kSet;
+  if (bumpersScore) {
+    addScore(A(at::score), static_cast<u16>(record + 2));
+    B(at::scoredThisBall) = kSet;
+  }
   const u16 noise = nativeW(record);
   sound->effect(nativeB(static_cast<u16>(noise + soundRec::sample)), nativeB(static_cast<u16>(noise + soundRec::note)), 0,
                 static_cast<u8>(nativeB(static_cast<u16>(noise + soundRec::channel)) + 1));

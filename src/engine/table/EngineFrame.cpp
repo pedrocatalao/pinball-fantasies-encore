@@ -198,6 +198,7 @@ void Engine::frameCallback() {
     CB(at::displayBusy) = kSet;
     if (al != kSet) {
       displayStep();
+      if (afterDisplay) afterDisplay();
       CB(at::displayBusy) = 0;
     }
   }
@@ -273,6 +274,7 @@ void Engine::attractFrame() {
     CB(at::displayBusy) = kSet;
     if (al != kSet) {
       displayStep();
+      if (afterDisplay) afterDisplay();
       CB(at::displayBusy) = 0;
     }
   }

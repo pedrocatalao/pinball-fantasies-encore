@@ -210,7 +210,7 @@ add_executable(encore-play tools/play.cpp)
 target_link_libraries(encore-play PRIVATE encore_engine)
 
 # The engine (docs/own-engine.md).
-file(GLOB ENCORE_ENGINE_SOURCES CONFIGURE_DEPENDS src/engine/audio/*.cpp src/engine/data/*.cpp src/engine/sim/*.cpp src/engine/game/*.cpp src/engine/table/*.cpp src/engine/view/*.cpp)
+file(GLOB ENCORE_ENGINE_SOURCES CONFIGURE_DEPENDS src/engine/audio/*.cpp src/engine/data/*.cpp src/engine/dreams/*.cpp src/engine/sim/*.cpp src/engine/game/*.cpp src/engine/table/*.cpp src/engine/view/*.cpp)
 add_library(encore_engine STATIC ${ENCORE_ENGINE_SOURCES})
 target_link_libraries(encore_engine PUBLIC encore_core)
 file(GLOB ENCORE_ENGINE_TESTS CONFIGURE_DEPENDS tests/engine/*.cpp)
@@ -223,6 +223,10 @@ add_test(NAME engine COMMAND encore-engine-tests)
 # The referee: the game's own table programs, run in a small machine of ours (docs/own-engine.md).
 add_executable(encore-oracle tools/oracle/main.cpp tools/oracle/Cpu.cpp tools/oracle/Vga.cpp tools/oracle/Machine.cpp)
 target_link_libraries(encore-oracle PRIVATE encore_core)
+
+add_executable(encore-oracle-dreams tools/oracle/dreams.cpp tools/oracle/Cpu.cpp)
+target_include_directories(encore-oracle-dreams PRIVATE tools/oracle)
+target_link_libraries(encore-oracle-dreams PRIVATE encore_engine)
 
 add_executable(encore-front tools/front.cpp)
 target_link_libraries(encore-front PRIVATE encore_engine)
