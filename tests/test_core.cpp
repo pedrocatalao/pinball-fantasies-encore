@@ -1,4 +1,5 @@
 // Pure-logic tests that need no game files.
+#include "gfx/Layout.h"
 #include "Test.h"
 
 #include <cstdint>
@@ -222,4 +223,36 @@ TEST(the_log_file_has_every_line_including_those_before_it) {
   const std::string expected = "[info ] before the file\n[warn ] in the file\n[error] while it moves\n";
   CHECK(kept.size() >= expected.size() && kept.compare(kept.size() - expected.size(), expected.size(), expected) == 0);
   std::filesystem::remove_all(dir, ec);
+}
+
+// The boards beside the table: the display turned on one side and the numbers on the other,
+// where a window has room for both (gfx/Layout.h, gfx/DotBoard.h).
+TEST(the_dot_boards_stand_beside_the_table_where_there_is_room) {
+  const double full = (4.0 / 3.0) / (320.0 / 350);
+  CHECK(boardsFit(1920, 1080, 320, 576, full));
+  CHECK(boardsFit(1920, 1080, 320, 240, 1.0));
+  CHECK(boardsFit(1920, 1200, 320, 240, 1.0));
+  CHECK(!boardsFit(1600, 1200, 320, 240, 1.0));
+  CHECK(!boardsFit(1080, 1920, 320, 576, full));
+  for (const bool left : {false, true}) {
+    const BesideRects r = besideRects(320, 240, 1.0, 100, left, 1920, 1080);
+    CHECK(r.table.w == 1440 && r.table.h == 1080);
+    const Rect& l = left ? r.display.side : r.numbers.side;
+    const Rect& n = left ? r.numbers.side : r.display.side;
+    // each side all dots, from the window's edge to the table's
+    CHECK(l.x == 0 && l.w == 240 && n.x == 1680 && n.w == 240 && l.h == 1080 && n.h == 1080);
+    CHECK(r.display.dotWide * kTurnedWide <= 240.001 && r.display.dotHigh * kTurnedHigh <= 1080.001);
+    CHECK(r.display.dotWide == r.display.dotHigh);
+    CHECK((1080 - r.display.dotHigh * kTurnedHigh) / 2 >= 30);  // clear of the top and bottom
+    CHECK(r.numbers.dotWide * kNumbersWide <= 240 && r.numbers.dotHigh * 100 <= 1080.001);
+  }
+  CHECK((board::groups(Bcd::of("12450000")) == std::vector<std::string>{"12", "450", "000"}));
+  CHECK(board::brief(Bcd::of("0")) == "0" && board::brief(Bcd::of("12450000")) == "12M");
+  CHECK(board::textWidth("000", 2) <= kNumbersWide && board::textWidth("PLAYER", 1) <= kNumbersWide);
+
+  // the display's first dot: read from the bottom on the left, from the top on the right
+  std::vector<Rgb> display(DotBoard::kDisplayWide * DotBoard::kDisplayHigh);
+  display[0] = {255, 0, 0};
+  CHECK(turnedBoard(display, true, {}).dots[static_cast<std::size_t>(160 * kTurnedWide + 1)].r == 255);
+  CHECK(turnedBoard(display, false, {}).dots[static_cast<std::size_t>(1 * kTurnedWide + 16)].r == 255);
 }

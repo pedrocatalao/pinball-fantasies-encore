@@ -32,10 +32,10 @@ struct Options {
   bool mono = false;
   // This version's own, kept beside PINBALL.CFG (sfx.txt, hd.txt, dotmatrix.txt) rather than in
   // it: the driver's own mixing rather than the remastered one, the 1994 pictures rather than
-  // the HD, and the dot display above the table rather than below it (as the Amiga's).
+  // the HD, and where the dot display goes (core/Types.h).
   bool originalSound = false;
   bool originalPictures = false;
-  bool dotMatrixTop = false;
+  DotMatrix dotMatrix = DotMatrix::Bottom;
   /// And portable: the game's things in the program's own folder (a portable.txt beside the
   /// program says so) rather than the system's folder for them, so that the game can go from
   /// machine to machine on a card with its scores. Changing it moves them (core/DataMove.h).

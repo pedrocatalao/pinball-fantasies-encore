@@ -17,6 +17,7 @@
 #include "core/Error.h"
 #include "core/File.h"
 #include "core/Log.h"
+#include "gfx/Layout.h"
 #include "core/Png.h"
 #include "game/Art.h"
 #include "game/Fantasy.h"
@@ -35,7 +36,9 @@ constexpr double kFrame = 1.0 / 60.0;  ///< the menu and the tables both run 60 
 /// tall one shows it with square pixels, as the 240-line screen has them.
 double tablePixelAspect(const encore::TableGame& table) {
   if (table.options().resolution == Resolution::Tall) return 1.0;
-  const int shaped = std::min(table.screenHeight(), 350);
+  // (by the screen's own height: with the display beside it, a scrolling screen's frame is
+  // taller than the screen whose pixels it keeps)
+  const int shaped = table.options().resolution == Resolution::Normal ? 240 : 350;
   return (4.0 / 3.0) / (320.0 / shaped);
 }
 
@@ -316,7 +319,8 @@ bool App::init() {
   }
   {
     const auto saved = file::readAll(saveDir_ / "dotmatrix.txt");
-    dotMatrixTop_ = saved && !saved->empty() && (*saved)[0] == '1';
+    const int c = saved && !saved->empty() ? (*saved)[0] - '0' : 0;
+    dotMatrix_ = c >= 0 && c <= 3 ? static_cast<DotMatrix>(c) : DotMatrix::Bottom;
   }
   {
     const auto saved = file::readAll(saveDir_ / "pad.txt");
@@ -474,22 +478,49 @@ void App::setBalancedSound(bool on) {
   showLooks();
 }
 
-/// The dot display above the table or below it, remembered for next time.
-void App::setDotMatrixTop(bool on) {
-  dotMatrixTop_ = on;
-  const char c = on ? '1' : '0';
+/// Where the dot display goes, remembered for next time.
+void App::setDotMatrix(DotMatrix place) {
+  dotMatrix_ = place;
+  const char c = static_cast<char>('0' + static_cast<int>(place));
   file::writeAll(saveDir_ / "dotmatrix.txt", ByteView(reinterpret_cast<const u8*>(&c), 1));
-  log::info(std::string("the dot display ") + (on ? "above the table" : "below the table"));
+  static constexpr const char* kWhere[] = {"below the table", "above the table", "left of the table", "right of the table"};
+  log::info(std::string("the dot display ") + kWhere[static_cast<int>(place)]);
   showLooks();
+}
+
+/// Where it goes in this window: beside the table only where there is room on both its sides
+/// with the table as tall as the window (a narrower window draws it below). Tells the table
+/// too, whose scrolling screens show more rows of it with the display gone from under it.
+DotMatrix App::placeDotMatrix() {
+  DotMatrix place = dotMatrix_;
+  table_->displaySideways = false;
+  if (place == DotMatrix::Left || place == DotMatrix::Right) {
+    table_->displaySideways = true;
+    int w = 0, h = 0;
+    window_.drawableSize(w, h);
+    const double aspect = options_.squarePixels ? 1.0 : tablePixelAspect(*table_);
+    if (!boardsFit(w, h, 320, table_->viewRows(), aspect)) {
+      table_->displaySideways = false;
+      place = DotMatrix::Bottom;
+    }
+  }
+  table_->dotMatrixTop = place == DotMatrix::Top;
+  return place;
+}
+
+/// The frame made as big as the table's screen is now, and the renderer told where its display goes.
+void App::resizeTableFrame() {
+  const DotMatrix place = placeDotMatrix();
+  resizeFrame(320, table_->screenHeight(), tablePixelAspect(*table_), encore::TableScreen::kDisplayRows, place);
 }
 
 void App::showLooks() {
   config_.options.originalSound = !balancedSound_;
   config_.options.originalPictures = !renderer_.hdEnabled();
-  config_.options.dotMatrixTop = dotMatrixTop_;
+  config_.options.dotMatrix = dotMatrix_;
   config_.options.portable = portable_;
   if (intro_) {
-    intro_->setLooks(config_.options.originalSound, config_.options.originalPictures, dotMatrixTop_, portable_, portableLock_,
+    intro_->setLooks(config_.options.originalSound, config_.options.originalPictures, dotMatrix_, portable_, portableLock_,
                      portableError_);
     intro_->music().setBalanced(balancedSound_);
   }
@@ -504,10 +535,10 @@ void App::setBallTrail(bool on) {
   log::info(std::string("ball trail ") + (on ? "on" : "off"));
 }
 
-void App::resizeFrame(int width, int height, double pixelAspect, int displayRows) {
+void App::resizeFrame(int width, int height, double pixelAspect, int displayRows, DotMatrix place) {
   if (frame_.width() != width || frame_.height() != height) frame_ = Framebuffer(width, height);
   renderer_.setPixelAspect(options_.squarePixels ? 1.0 : pixelAspect);
-  renderer_.setDisplay(displayRows, dotMatrixTop_);
+  renderer_.setDisplay(displayRows, place);
 }
 
 void App::openIntro(int returningFrom) {
@@ -563,7 +594,7 @@ void App::openTable(int index, const encore::Recording* recording) {
   replaying_ = fromReplay_ = recording != nullptr;
   replayNext_ = 0;
   replayFrame_ = 0;
-  resizeFrame(320, table_->screenHeight(), tablePixelAspect(*table_), encore::TableScreen::kDisplayRows);
+  resizeTableFrame();
   audio_.setSource([t = table_.get()](float* out, int frames) { t->sound(out, frames); });
   loadFlipperPictures(index);
   log::info("opened table " + std::to_string(index + 1));
@@ -742,11 +773,12 @@ void App::handleKey(const SDL_Event& e) {
     setBallTrail(!ballTrail_);
     return;
   }
-  // And beside the pause's options (A, S, M, R): the dot display above the table or below it.
+  // And beside the pause's options (A, S, M, R): where the dot display goes.
   // The viewer's, like the trail: not one of the game's keys, and not in its recording.
   if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_D && table_ && table_->paused()) {
-    setDotMatrixTop(!dotMatrixTop_);
-    table_->say(dotMatrixTop_ ? "DOT MATRIX TOP" : "DOT MATRIX BOTTOM");
+    setDotMatrix(static_cast<DotMatrix>((static_cast<int>(dotMatrix_) + 1) % 4));
+    static constexpr const char* kSays[] = {"DOT MATRIX BOTTOM", "DOT MATRIX TOP", "DOT MATRIX LEFT", "DOT MATRIX RIGHT"};
+    table_->say(kSays[static_cast<int>(dotMatrix_)]);
     return;
   }
   const Key k = keyFor(e.key.key);
@@ -855,7 +887,7 @@ void App::update(double dt) {
           // and this version's own, as the page left them
           if (config_.options.originalSound == balancedSound_) setBalancedSound(!config_.options.originalSound);
           if (config_.options.originalPictures == renderer_.hdEnabled()) setHd(!config_.options.originalPictures);
-          if (config_.options.dotMatrixTop != dotMatrixTop_) setDotMatrixTop(config_.options.dotMatrixTop);
+          if (config_.options.dotMatrix != dotMatrix_) setDotMatrix(config_.options.dotMatrix);
           if (config_.options.classicPad != (padMap_.layout == PadLayout::Classic)) {
             padMap_.layout = config_.options.classicPad ? PadLayout::Classic : PadLayout::Shoulders;
             const char pad = config_.options.classicPad ? '1' : '0';
@@ -917,7 +949,7 @@ void App::update(double dt) {
         openIntro(index);
         return;
       }
-      if (table_) resizeFrame(320, table_->screenHeight(), tablePixelAspect(*table_), encore::TableScreen::kDisplayRows);
+      if (table_) resizeTableFrame();
     }
   }
 }
@@ -1157,6 +1189,24 @@ bool App::offerRelease() {
   return false;
 }
 
+/// The boards beside the table: the display's dots out of the frame as it has just been drawn,
+/// turned, and the game's own numbers.
+void App::setBoards(const std::array<Rgb, 256>& colours) {
+  std::vector<Rgb> display;
+  display.reserve(encore::DotBoard::kDisplayWide * encore::DotBoard::kDisplayHigh);
+  const int first = frame_.height() - encore::TableScreen::kDisplayRows + encore::TableScreen::kDisplayGap;
+  for (int y = 0; y < encore::DotBoard::kDisplayHigh; ++y)
+    for (int x = 0; x < encore::DotBoard::kDisplayWide; ++x) display.push_back(colours[frame_.row(first + y * 2)[x * 2]]);
+  // (the dots not lit kept faint: they fill the sides of the screen, and must not draw the eye
+  // from the table)
+  const Rgb grid = colours[table_->unlitDot()];
+  const Rgb unlit{static_cast<u8>(grid.r / 3), static_cast<u8>(grid.g / 3), static_cast<u8>(grid.b / 3)};
+  for (Rgb& dot : display)
+    if (dot.r == grid.r && dot.g == grid.g && dot.b == grid.b) dot = unlit;
+  renderer_.setBoards(encore::turnedBoard(display, dotMatrix_ == DotMatrix::Left, unlit),
+                      encore::numbersBoard(table_->boardGame(), colours[table_->litDot()], unlit));
+}
+
 void App::render() {
   std::array<Rgb, 256> colors{};
   // Only when the replacements will really be drawn: the table leaves the flippers out of the
@@ -1169,15 +1219,15 @@ void App::render() {
   // of the game: a resolution changed in the pause menu takes effect at once, and with the
   // display faster than the game the screen is drawn again before another frame has run.
   if (table_)
-    resizeFrame(320, table_->screenHeight(), tablePixelAspect(*table_), encore::TableScreen::kDisplayRows);
+    resizeTableFrame();
   else if (intro_)
     resizeFrame(encore::Front::kWidth, intro_->height(), 1.0);
   if (table_) {
     table_->ballTrail = ballTrail_;
-    table_->dotMatrixTop = dotMatrixTop_;
     const bool blink = (SDL_GetTicks() / 300) % 2 == 0;
     table_->offeredLetter = padMap_.context() == PadContext::Name ? (blink ? padMap_.letter() : u8{' '}) : u8{0};
     table_->draw(frame_.data(), colors.data(), hd);
+    if (table_->displaySideways) setBoards(colors);
   }
   else if (intro_)
     intro_->draw(frame_.data(), colors.data(), hd);

@@ -21,6 +21,9 @@ in vec2 vUv;
 out vec4 fragColor;
 uniform sampler2D uScene;   // native-resolution RGB scene
 uniform vec2 uSceneSize;    // pixels
+uniform vec2 uSrcOrigin;    // the part of the scene this viewport shows, and which way round
+uniform vec2 uSrcAcross;    // (post.frag); the scanlines go with it, as on a tube turned on
+uniform vec2 uSrcUp;        // its side
 
 // Settings (the reference defaults).
 #define hardScan -8.0
@@ -302,9 +305,10 @@ vec3 Mask(vec2 pos)
 
 void main()
 {
-    vec2 pos = Warp(vUv);
+    vec2 warped = Warp(vUv);
+    vec2 pos = uSrcOrigin + uSrcAcross * warped.x + uSrcUp * warped.y;
     // The curved screen leaves black corners, as on a real tube.
-    if (pos.x < 0.0 || pos.x > 1.0 || pos.y < 0.0 || pos.y > 1.0) {
+    if (warped.x < 0.0 || warped.x > 1.0 || warped.y < 0.0 || warped.y > 1.0) {
         fragColor = vec4(0.0, 0.0, 0.0, 1.0);
         return;
     }

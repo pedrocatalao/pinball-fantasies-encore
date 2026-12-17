@@ -9,7 +9,10 @@ in vec2 vUv;
 out vec4 fragColor;
 uniform sampler2D uScene;      // native-resolution RGB scene
 uniform vec2 uSceneSize;       // pixels
-uniform vec2 uOutputSize;      // pixels of the viewport this pass renders into
+uniform vec2 uSrcOrigin;       // the part of the scene this viewport shows, and which way
+uniform vec2 uSrcAcross;       // round: at (x, y) of it, from its bottom left, the scene's
+uniform vec2 uSrcUp;           // uSrcOrigin + x * uSrcAcross + y * uSrcUp
+uniform vec2 uOutputSize;      // screen pixels the whole scene covers at this scale
 uniform float uFilter;         // 0 = nearest neighbour, 1 = sharp with antialiased edges
 uniform int uDisplayTop;       // the scene's row where the dot display begins (its last rows, or its first); -1 for none
 uniform int uDisplayRows;      // and how many rows it has
@@ -36,7 +39,8 @@ vec2 sharpUv(vec2 uv) {
 }
 
 void main() {
-  vec2 f = vec2(vUv.x, 1.0 - vUv.y) * uSceneSize;  // in the scene's pixels, rows top-down
+  vec2 at = uSrcOrigin + uSrcAcross * vUv.x + uSrcUp * vUv.y;
+  vec2 f = vec2(at.x, 1.0 - at.y) * uSceneSize;    // in the scene's pixels, rows top-down
   vec2 screen = 1.0 / max(fwidth(f), vec2(1e-6));   // screen pixels to a scene pixel
   if (uDots != 0 && uDisplayTop >= 0 && f.y >= float(uDisplayTop) && f.y < float(uDisplayTop + uDisplayRows)) {
     vec2 local = f - vec2(0.0, float(uDisplayTop));
@@ -52,6 +56,6 @@ void main() {
     fragColor = vec4(mix(sceneAt(lit0 + ivec2(1, 0)), sceneAt(lit0), on), 1.0);
     return;
   }
-  vec2 uv = uFilter < 0.5 ? (floor(vUv * uSceneSize) + 0.5) / uSceneSize : sharpUv(vUv);
+  vec2 uv = uFilter < 0.5 ? (floor(at * uSceneSize) + 0.5) / uSceneSize : sharpUv(at);
   fragColor = vec4(texture(uScene, uv).rgb, 1.0);
 }

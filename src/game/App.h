@@ -96,7 +96,7 @@ class App {
   void applyPad(const PadMap::Outputs& outputs);
   PadContext padContext() const;
   /// The frame's size, and how many of its last rows are a table's dot display (0: none).
-  void resizeFrame(int width, int height, double pixelAspect, int displayRows = 0);
+  void resizeFrame(int width, int height, double pixelAspect, int displayRows = 0, DotMatrix place = DotMatrix::Bottom);
   void setCrt(bool on);
   void loadHdPictures();
   void loadFlipperPictures(int table);
@@ -106,7 +106,10 @@ class App {
   /// ARTWORK and AUDIO as they are now, into the options (which the menu shows) and every driver.
   void showLooks();
   void setBallTrail(bool on);
-  void setDotMatrixTop(bool on);
+  void setDotMatrix(DotMatrix place);
+  DotMatrix placeDotMatrix();
+  void resizeTableFrame();
+  void setBoards(const std::array<Rgb, 256>& colours);
   void systemKeys(bool off);
   /// PORTABLE changed in the options: the game's things moved to the program's folder, or back.
   void movePortable(bool on);
@@ -137,7 +140,7 @@ class App {
   u8 ownFlipperPictures_ = 0;  ///< bit per flipper with a picture of its own
   bool sharedFlipper_ = false;  ///< every flipper drawn from flipper.png (TableScreen::sharedFlipper)
   bool ballTrail_ = true;      ///< the fading ghosts behind the ball
-  bool dotMatrixTop_ = false;  ///< the dot display above the table (the Amiga's place) rather than below
+  DotMatrix dotMatrix_ = DotMatrix::Bottom;  ///< where the player wants the dot display
   bool balancedSound_ = true;  ///< this version's mixing rather than the driver's (MusicDriver::setBalanced)
   bool portable_ = false;      ///< the game's things are in the program's folder (Options::portable)
   PortableLock portableLock_ = PortableLock::None;  ///< why PORTABLE cannot be changed now, if it cannot

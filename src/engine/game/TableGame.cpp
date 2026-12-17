@@ -177,6 +177,22 @@ Bcd TableGame::score(int player) const {
   return s;
 }
 
+BoardGame TableGame::boardGame() const {
+  BoardGame g;
+  g.players = std::min(players(), BoardGame::kMaxPlayers);
+  g.player = player();
+  g.ball = ball();
+  g.balls = engine_->B(at::balls);
+  for (int p = 0; p < g.players; ++p) g.scores[static_cast<std::size_t>(p)] = score(p);
+  // (the one playing: as it counts, not as it was last put away)
+  if (playing_ && g.player >= 1 && g.player <= g.players) {
+    Bcd& s = g.scores[static_cast<std::size_t>(g.player - 1)];
+    const u16 at = engine_->A(at::score);
+    for (u16 i = 0; i < 12; ++i) s.digits[i] = engine_->nativeB(static_cast<u16>(at + i));
+  }
+  return g;
+}
+
 HighScores TableGame::highScores() const {
   HighScores h{};
   const u16 at = engine_->kw(at::bestScoresInsn, 1);
@@ -303,7 +319,8 @@ void TableGame::pausedKey(Key key) {
 
 int TableGame::screenHeight() const {
   return wholeTable() ? TableData::kHeight + TableScreen::kDisplayRows
-                      : TableScreen::height(options_.resolution == Resolution::High);
+                      : TableScreen::height(options_.resolution == Resolution::High) +
+                            (displaySideways ? TableScreen::kDisplayRows : 0);
 }
 
 int TableGame::viewRows() const { return screenHeight() - TableScreen::kDisplayRows; }

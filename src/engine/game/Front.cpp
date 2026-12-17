@@ -101,6 +101,7 @@ constexpr u16 kRemaster = 0x49da;
 constexpr u16 kBalanced = 0x49e4;
 constexpr u16 kBottom = 0x49ee;  ///< (past the question's words too, which are not shown either)
 constexpr u16 kTop = 0x49f5;
+constexpr u16 kLeft = 0x4a95, kRight = 0x4a9c;  ///< (after all the others)
 /// PORTABLE's words, all of eight letters, since a new word is written over the old to its own
 /// length: yes, no, and why it cannot be changed (PortableLock), or that changing it failed.
 constexpr u16 kShoulder = 0x4a3b, kClassic = 0x4a44;  ///< PAD's words, eight letters too
@@ -183,6 +184,8 @@ Front::Front(ByteView prg, ByteView module, const Config& config, int returningF
   std::memcpy(&ds(kBalanced), "BALANCED", 9);
   std::memcpy(&ds(kBottom), "BOTTOM", 7);
   std::memcpy(&ds(kTop), "TOP   ", 7);
+  std::memcpy(&ds(kLeft), "LEFT  ", 7);
+  std::memcpy(&ds(kRight), "RIGHT ", 7);
   std::memcpy(&ds(kYes), "YES     ", 9);
   std::memcpy(&ds(kNo), "NO      ", 9);
   std::memcpy(&ds(kReadOnly), "READONLY", 9);
@@ -293,11 +296,11 @@ void Front::writeOptionWord(int row) {
   for (u8* at = optionWord(row); ds(word) != 0; ++word, ++at) *at = ds(word);
 }
 
-void Front::setLooks(bool originalSound, bool originalPictures, bool dotMatrixTop, bool portable, PortableLock portableLock,
+void Front::setLooks(bool originalSound, bool originalPictures, DotMatrix dotMatrix, bool portable, PortableLock portableLock,
                      bool portableError) {
   options_.originalSound = saved_.originalSound = originalSound;
   options_.originalPictures = saved_.originalPictures = originalPictures;
-  options_.dotMatrixTop = saved_.dotMatrixTop = dotMatrixTop;
+  options_.dotMatrix = saved_.dotMatrix = dotMatrix;
   options_.portable = saved_.portable = portable;
   portableLock_ = portableLock;
   portableError_ = portableError;
@@ -886,7 +889,11 @@ void Front::optionText(int row, u16& words) {
     // this version's two
     case 6: words = options_.originalPictures ? kOriginal : kRemaster; break;
     case 7: words = options_.originalSound ? kOriginal : kBalanced; break;
-    case 8: words = options_.dotMatrixTop ? kTop : kBottom; break;
+    case 8: {
+      static constexpr u16 kWords[4] = {kBottom, kTop, kLeft, kRight};
+      words = kWords[static_cast<int>(options_.dotMatrix)];
+      break;
+    }
     case 9: words = options_.classicPad ? kClassic : kShoulder; break;
     case 11: {
       static constexpr u16 kWords[4] = {kAuto, kXbox, kSony, kNintendo};
@@ -924,7 +931,7 @@ void Front::changeOption(int row) {
     case 5: ds(var::mono) ^= 1; break;
     case 6: options_.originalPictures = !options_.originalPictures; break;
     case 7: options_.originalSound = !options_.originalSound; break;
-    case 8: options_.dotMatrixTop = !options_.dotMatrixTop; break;
+    case 8: options_.dotMatrix = static_cast<DotMatrix>((static_cast<int>(options_.dotMatrix) + 1) % 4); break;
     // (not while it cannot be changed, or its last change is being shown to have failed)
     case 9: options_.classicPad = !options_.classicPad; break;
     case 10: if (portableLock_ == PortableLock::None && !portableError_) options_.portable = !options_.portable; break;
@@ -1110,7 +1117,7 @@ Front::Task Front::optionsMenu() {
   if (options_.balls != saved_.balls || options_.angle != saved_.angle || options_.scrollSpeed != saved_.scrollSpeed ||
       options_.resolution != saved_.resolution || options_.noMusic != saved_.noMusic || options_.mono != saved_.mono ||
       options_.originalSound != saved_.originalSound || options_.originalPictures != saved_.originalPictures ||
-      options_.dotMatrixTop != saved_.dotMatrixTop || options_.classicPad != saved_.classicPad || options_.buttonNames != saved_.buttonNames ||
+      options_.dotMatrix != saved_.dotMatrix || options_.classicPad != saved_.classicPad || options_.buttonNames != saved_.buttonNames ||
       options_.rumble != saved_.rumble || options_.rumbleBumpers != saved_.rumbleBumpers ||
       options_.rumbleFlippers != saved_.rumbleFlippers || options_.rumbleLaunch != saved_.rumbleLaunch ||
       options_.rumbleNudge != saved_.rumbleNudge ||

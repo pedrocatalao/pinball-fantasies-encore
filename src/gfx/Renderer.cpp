@@ -16,6 +16,7 @@ Renderer::~Renderer() {
   for (GLuint& t : hdTex_)
     if (t) glDeleteTextures(1, &t);
   if (hdMapTex_) glDeleteTextures(1, &hdMapTex_);
+  if (boardTex_) glDeleteTextures(1, &boardTex_);
   for (GLuint& t : spriteTex_)
     if (t) glDeleteTextures(1, &t);
   for (GLuint& t : coverTex_)
@@ -77,6 +78,7 @@ void Renderer::ensureTarget(Target& t, int w, int h) {
 void Renderer::pollShaderReload() {
   palettePass_.reloadIfChanged();
   postPass_.reloadIfChanged();
+  if (boardPass_.id()) boardPass_.reloadIfChanged();
   if (crtLoaded_) crtPass_.reloadIfChanged();
   if (hdPassLoaded_) hdPass_.reloadIfChanged();
   if (spritePassLoaded_) spritePass_.reloadIfChanged();
@@ -262,6 +264,35 @@ void Renderer::setRowPalettes(const Rgb* colors, int rows) {
   }
 }
 
+void Renderer::drawBoard(const DotBoard& board, const BoardPlace& at) {
+  if (board.width <= 0 || at.side.w <= 0 || at.dotWide <= 0 || at.dotHigh <= 0) return;
+  if (!boardPassLoaded_) {
+    boardPassLoaded_ = true;
+    if (!boardPass_.load(shaderDir_ / "fullscreen.vert", shaderDir_ / "board.frag"))
+      log::error("the dot board's shader failed to load; showing the table without it");
+  }
+  if (!boardPass_.id()) return;
+  glActiveTexture(GL_TEXTURE0);
+  if (!boardTex_) glGenTextures(1, &boardTex_);
+  glBindTexture(GL_TEXTURE_2D, boardTex_);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, board.width, board.height, 0, GL_RGB, GL_UNSIGNED_BYTE, board.dots.data());
+  boardPass_.use();
+  glUniform1i(boardPass_.uniform("uDots"), 0);
+  const auto wide = static_cast<float>(at.dotWide), high = static_cast<float>(at.dotHigh);
+  const Rgb unlit = board.dots.front();  // (its margin's)
+  glUniform2f(boardPass_.uniform("uSide"), static_cast<float>(at.side.w), static_cast<float>(at.side.h));
+  glUniform2f(boardPass_.uniform("uDot"), wide, high);
+  glUniform2f(boardPass_.uniform("uOrigin"), (static_cast<float>(at.side.w) - wide * static_cast<float>(board.width)) / 2,
+              (static_cast<float>(at.side.h) - high * static_cast<float>(board.height)) / 2);
+  glUniform3f(boardPass_.uniform("uUnlit"), unlit.r / 255.0f, unlit.g / 255.0f, unlit.b / 255.0f);
+  glViewport(at.side.x, at.side.y, at.side.w, at.side.h);
+  glDrawArrays(GL_TRIANGLES, 0, 3);
+  glBindTexture(GL_TEXTURE_2D, indexTex_);  // (as the other passes expect to find it)
+}
+
 void Renderer::draw(const Framebuffer& frame, int windowWidth, int windowHeight, const HdFrame* hd) {
   if (frame.width() != frameW_ || frame.height() != frameH_) resizeSource(frame.width(), frame.height());
   glBindVertexArray(vao_);
@@ -273,10 +304,21 @@ void Renderer::draw(const Framebuffer& frame, int windowWidth, int windowHeight,
   glBindTexture(GL_TEXTURE_2D, indexTex_);
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
   glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, frameW_, frameH_, GL_RED_INTEGER, GL_UNSIGNED_BYTE, frame.data());
+  const bool beside = displayRows_ > 0 && (place_ == DotMatrix::Left || place_ == DotMatrix::Right);
   const double targetAspect = (frameW_ * pixelAspect_) / frameH_;
   int vw = windowWidth, vh = static_cast<int>(std::lround(windowWidth / targetAspect));
   if (vh > windowHeight) { vh = windowHeight; vw = static_cast<int>(std::lround(windowHeight * targetAspect)); }
   viewport_ = {(windowWidth - vw) / 2, (windowHeight - vh) / 2, vw, vh};
+  // With the boards beside it, the table's rows alone, and the whole frame's size at their
+  // scale is (vw, vh), which the scene is drawn to.
+  BesideRects rects;
+  const int tableRows = frameH_ - displayRows_;
+  if (beside) {
+    rects = besideRects(frameW_, tableRows, pixelAspect_, numbers_.height, place_ == DotMatrix::Left, windowWidth, windowHeight);
+    viewport_ = rects.table;
+    vw = rects.table.w;
+    vh = static_cast<int>(std::lround(static_cast<double>(rects.table.h) * frameH_ / tableRows));
+  }
 
   // Pass 1: palette lookup into the scene texture: native resolution, or the window's when
   // replacement pictures are drawn into it (pass 1b).
@@ -290,7 +332,7 @@ void Renderer::draw(const Framebuffer& frame, int windowWidth, int windowHeight,
   glUniform1i(palettePass_.uniform("uPalette"), 1);
   // (the dots are drawn by the first pass that is at the screen's resolution: this one with the
   // replacement pictures, the last one without them)
-  const int displayTop = displayRows_ <= 0 ? -1 : displayAtTop_ ? 0 : frameH_ - displayRows_;
+  const int displayTop = displayRows_ <= 0 ? -1 : place_ == DotMatrix::Top ? 0 : frameH_ - displayRows_;
   glUniform1i(palettePass_.uniform("uDisplayTop"), displayTop);
   glUniform1i(palettePass_.uniform("uDisplayRows"), displayRows_);
   glUniform1i(palettePass_.uniform("uDots"), withHd ? 1 : 0);
@@ -313,27 +355,29 @@ void Renderer::draw(const Framebuffer& frame, int windowWidth, int windowHeight,
       crt_ = false;
     }
   }
-  if (crt_) {
-    crtPass_.use();
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, scene.tex);
-    glUniform1i(crtPass_.uniform("uScene"), 0);
-    glUniform2f(crtPass_.uniform("uSceneSize"), static_cast<float>(scene.w), static_cast<float>(scene.h));
-    glDrawArrays(GL_TRIANGLES, 0, 3);
-    glBindVertexArray(0);
-    return;
-  }
-  postPass_.use();
+  ShaderProgram& pass = crt_ ? crtPass_ : postPass_;
+  pass.use();
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, scene.tex);
-  glUniform1i(postPass_.uniform("uScene"), 0);
-  glUniform2f(postPass_.uniform("uSceneSize"), static_cast<float>(scene.w), static_cast<float>(scene.h));
-  glUniform2f(postPass_.uniform("uOutputSize"), static_cast<float>(vw), static_cast<float>(vh));
-  glUniform1f(postPass_.uniform("uFilter"), smoothEdges_ ? 1.0f : 0.0f);
-  glUniform1i(postPass_.uniform("uDisplayTop"), displayTop);
-  glUniform1i(postPass_.uniform("uDisplayRows"), displayRows_);
-  glUniform1i(postPass_.uniform("uDots"), withHd ? 0 : 1);
+  glUniform1i(pass.uniform("uScene"), 0);
+  glUniform2f(pass.uniform("uSceneSize"), static_cast<float>(scene.w), static_cast<float>(scene.h));
+  if (!crt_) {
+    glUniform2f(pass.uniform("uOutputSize"), static_cast<float>(vw), static_cast<float>(vh));
+    glUniform1f(pass.uniform("uFilter"), smoothEdges_ ? 1.0f : 0.0f);
+    glUniform1i(pass.uniform("uDisplayTop"), displayTop);
+    glUniform1i(pass.uniform("uDisplayRows"), displayRows_);
+    glUniform1i(pass.uniform("uDots"), withHd ? 0 : 1);
+  }
+  // Which part of the scene is shown (u, v, bottom up): all of it, or the table's rows.
+  const float table = beside ? static_cast<float>(tableRows) / static_cast<float>(frameH_) : 1.0f;
+  glUniform2f(pass.uniform("uSrcOrigin"), 0, 1 - table);
+  glUniform2f(pass.uniform("uSrcAcross"), 1, 0);
+  glUniform2f(pass.uniform("uSrcUp"), 0, table);
   glDrawArrays(GL_TRIANGLES, 0, 3);
+  if (beside) {
+    drawBoard(turned_, rects.display);
+    drawBoard(numbers_, rects.numbers);
+  }
   glBindVertexArray(0);
 }
 

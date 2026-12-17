@@ -360,6 +360,21 @@ TEST(the_tall_screen_shows_the_whole_table) {
   std::filesystem::remove_all(dir);
 }
 
+// With the display turned beside it, a scrolling screen shows that many more rows of the table.
+TEST(the_display_beside_the_table_shows_more_of_it) {
+  if (!haveData()) return;
+  TableGame game(read("TABLE1.PRG"), read("TABLE1.MOD"), 0, {});
+  CHECK(game.screenHeight() == 240);
+  game.displaySideways = true;
+  CHECK(game.screenHeight() == 240 + 33 && game.viewRows() == 240);
+  for (int f = 0; f < 600; ++f) {
+    game.frame();
+    CHECK(game.viewTop() <= 576 - 240 + 8);  // (the shake's lift aside)
+  }
+  const auto again = Recording::load(game.recording().save());
+  CHECK(again && again->options.resolution == Resolution::Normal);
+}
+
 // Leaving a table from the pause is not a cut: its picture fades away over 128 frames, as
 // the original's does, and only then is the table left.
 TEST(a_table_left_fades_out) {

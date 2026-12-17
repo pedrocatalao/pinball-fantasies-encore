@@ -5,9 +5,12 @@
 
 #include <array>
 #include <filesystem>
+#include <utility>
 
+#include "gfx/DotBoard.h"
 #include "gfx/Framebuffer.h"
 #include "gfx/HdLayer.h"
+#include "gfx/Layout.h"
 #include "gfx/Palette.h"
 #include "gfx/ShaderProgram.h"
 
@@ -27,9 +30,15 @@ class Renderer {
   void setSmoothEdges(bool on) { smoothEdges_ = on; }
   /// How many of the frame's rows are a table's dot display, its last or its first, drawn as
   /// round dots at the screen's resolution (palette.frag, post.frag); 0 for a screen without one.
-  void setDisplay(int rows, bool atTop) {
+  /// `place` Left or Right leaves those rows, the frame's last then, out of the picture, and
+  /// stands the two boards (setBoards) beside the table, the display's on that side (Layout.h).
+  void setDisplay(int rows, DotMatrix place) {
     displayRows_ = rows;
-    displayAtTop_ = atTop;
+    place_ = place;
+  }
+  void setBoards(DotBoard display, DotBoard numbers) {
+    turned_ = std::move(display);
+    numbers_ = std::move(numbers);
   }
   /// Presents the picture through the CRT-Lottes shader (shaders/crt-lottes.frag).
   void setCrt(bool on) { crt_ = on; }
@@ -70,6 +79,7 @@ class Renderer {
   static void deleteTarget(Target& t);
   void drawHd(const HdFrame& hd);
   void drawSprites(const HdFrame& hd);
+  void drawBoard(const DotBoard& board, const BoardPlace& at);
   GLuint vao_ = 0;
   GLuint indexTex_ = 0;
   GLuint paletteTex_ = 0;
@@ -80,7 +90,11 @@ class Renderer {
   double pixelAspect_ = 1.0;
   bool smoothEdges_ = true;
   int displayRows_ = 0;
-  bool displayAtTop_ = false;
+  DotBoard turned_, numbers_;
+  GLuint boardTex_ = 0;
+  ShaderProgram boardPass_;
+  bool boardPassLoaded_ = false;
+  DotMatrix place_ = DotMatrix::Bottom;
   Rect viewport_;
   ShaderProgram palettePass_;
   ShaderProgram postPass_;
