@@ -59,6 +59,11 @@ void Engine::frameSteps() {
 // ---------------------------------------------------------------------------------------
 // cs:3e44, the keyboard interrupt
 // ---------------------------------------------------------------------------------------
+void Engine::flipperHeard() {
+  effect(at::soundFlipper);
+  feel_.flipper = true;
+}
+
 void Engine::key(u8 al) {
   if (!(al & scancodes::released)) {
     B(at::lastKey) = al;
@@ -75,13 +80,13 @@ void Engine::key(u8 al) {
   if ((al == scancodes::leftShift || al == scancodes::alt || al == scancodes::ctrl) && !(B(at::keys) & keyBits::leftFlipper)) {
     B(at::keys) |= keyBits::leftFlipper;
     if (!amended || B(at::flippersLive) != 0) B(at::flipperPressed) = kSet;  // (amended: not while the flippers are dead)
-    if (B(at::flippersLive) != 0) effect(at::soundFlipper);
+    if (B(at::flippersLive) != 0) flipperHeard();
     return;
   }
   if (al == scancodes::rightShift && !(B(at::keys) & keyBits::rightFlipper)) {  // right shift: the right flipper
     B(at::keys) |= keyBits::rightFlipper;
     if (!amended || B(at::flippersLive) != 0) B(at::flipperPressed) = kSet;  // (amended: not while the flippers are dead)
-    if (B(at::flippersLive) != 0) effect(at::soundFlipper);
+    if (B(at::flippersLive) != 0) flipperHeard();
     return;
   }
   if (al == scancodes::up(scancodes::rightShift)) { B(at::keys) &= static_cast<u8>(~keyBits::rightFlipper); return; }
@@ -115,7 +120,7 @@ void Engine::keyExtended(u8 al) {
       if (!(B(at::keys) & keyBits::rightFlipper)) {
         B(at::keys) |= keyBits::rightFlipper;
         if (!amended || B(at::flippersLive) != 0) B(at::flipperPressed) = kSet;  // (amended: not while the flippers are dead)
-        if (B(at::flippersLive) != 0) effect(at::soundFlipper);
+        if (B(at::flippersLive) != 0) flipperHeard();
       }
       break;
     case scancodes::up(scancodes::alt): case scancodes::up(scancodes::ctrl): B(at::keys) &= static_cast<u8>(~keyBits::rightFlipper); break;
@@ -486,8 +491,10 @@ void Engine::nudgeKey() {
   if (B(at::ballUntouched) != kSet && B(at::tilted) != kSet && B(at::ballLost) != kSet && CB(at::nudgeHeld) != kSet) {
     W(at::tiltCounter) += 0x3c;
     CB(at::nudgeHeld) = kSet;
+    feel_.nudge = true;
     if (W(at::tiltCounter) > 0x78) {
       B(at::tilted) = kSet;
+      feel_.tilt = true;
       todo(at::tableTilt);
     } else if (W(at::tiltCounter) > 0x3c) {
       todo(at::tableTiltWarning);

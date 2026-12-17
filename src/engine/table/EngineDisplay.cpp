@@ -747,4 +747,18 @@ void Engine::bindDisplay() {
   });
 }
 
+void Engine::previewInitial(u8 letter, const std::function<void()>& draw) {
+  const std::vector<u8> data = memory();
+  const auto video = videoMemory();
+  const u16 left = CW(at::highScoreLetters);
+  B(at::highScoreInitials, static_cast<u16>(3 - left)) = letter;
+  setFont(font::h13);
+  W(at::glyphRowsCut) = 0;
+  W(at::glyphFirstRow) = 0;
+  drawText(A(at::textHighScore), display::line);
+  draw();
+  memory() = data;
+  videoMemory() = video;
+}
+
 }  // namespace encore

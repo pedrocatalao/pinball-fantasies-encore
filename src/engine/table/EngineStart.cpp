@@ -1,5 +1,7 @@
 // The program's start-up: the options taken in, tables put in the form the engine uses them
 // in, the collision masks' copies laid out in video memory, the flippers made ready.
+#include <string>
+#include <algorithm>
 #include "engine/table/Engine.h"
 
 namespace encore {
@@ -249,6 +251,39 @@ void Engine::setAngle(int angle) {
 void Engine::setScrolling(u8 scrolling) {
   B(at::optionScrolling) = scrolling;
   W(at::scrollSpeed) = scrolling < scrollOption::medium ? 0x14 : scrolling == scrollOption::medium ? 0x0b : 0x09;
+}
+
+void Engine::setPadText(PadStyle style, bool classicLayout) {
+  if (style == padText_ && classicLayout == padTextClassic_) return;
+  padText_ = style;
+  padTextClassic_ = classicLayout;
+  for (const Relabelled& r : relabelled_) std::copy(r.before.begin(), r.before.end(), memory().begin() + static_cast<std::ptrdiff_t>(r.at));
+  relabelled_.clear();
+  if (style == PadStyle::Keys) return;
+  const PadNames& names = padNames(style);
+  const std::string south(names.south), east(names.east), start(names.start), north(names.north);
+  const std::string addPlayers = north + " ADDS PLAYERS";
+  std::string begin = start + " TO PLAY AND " + addPlayers;
+  if (begin.size() > 34) begin = addPlayers;  // (the longer names leave no room for both)
+  const std::pair<std::string_view, std::string> texts[] = {
+      {"\\Y OR N]", "\\" + south + " OR " + east + "]"},
+      {"ADD PLAYERS WITH F1 TO F8 OR ENTER", begin},
+      {"ADD PLAYERS WITH F1 TO F8", addPlayers},  // (the Gameshow has the shorter line)
+      {"FLIP WITH LEFT AND RIGHT ALT SHIFT OR CTRL KEYS",
+       classicLayout ? "FLIP LEFT WITH THE DPAD AND RIGHT WITH " + south : std::string("FLIP WITH THE SHOULDER BUTTONS OR TRIGGERS")},
+  };
+  std::vector<u8>& data = memory();
+  for (const auto& [keys, pad] : texts) {
+    std::string padded(pad.substr(0, keys.size()));
+    padded.insert(0, (keys.size() - padded.size()) / 2, ' ');  // in the middle of the old one's room
+    padded.resize(keys.size(), ' ');
+    for (auto at = data.begin();;) {
+      at = std::search(at, data.end(), keys.begin(), keys.end(), [](u8 a, char b) { return a == static_cast<u8>(b); });
+      if (at == data.end()) break;
+      relabelled_.push_back({static_cast<std::size_t>(at - data.begin()), std::vector<u8>(at, at + static_cast<std::ptrdiff_t>(keys.size()))});
+      at = std::copy(padded.begin(), padded.end(), at);
+    }
+  }
 }
 
 void Engine::write(std::string_view text) {

@@ -53,6 +53,8 @@ add_library(encore_core STATIC
   src/data/IffImage.cpp
   src/data/GameFiles.cpp
   src/core/Sha256.cpp
+  src/core/PadMap.cpp
+  src/core/Rumble.cpp
   src/data/GameVersion.cpp
   src/game/Config.cpp
   src/gfx/Framebuffer.cpp
@@ -78,6 +80,7 @@ add_executable(pinball-fantasies WIN32 MACOSX_BUNDLE
   src/platform/ImageFile.cpp
   src/platform/Http.cpp
   src/platform/SystemKeys.cpp
+  src/platform/Gamepad.cpp
   src/game/Art.cpp
   src/game/Fantasy.cpp
   src/game/Release.cpp
@@ -193,6 +196,7 @@ enable_testing()
 add_executable(encore-tests
   tests/main.cpp
   tests/test_core.cpp
+  tests/test_pad.cpp
 )
 target_compile_definitions(encore-tests PRIVATE ENCORE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_link_libraries(encore-tests PRIVATE encore_core)

@@ -1,6 +1,7 @@
 #pragma once
 // Application shell: owns the window, renderer and audio, and runs either the intro/menu
 // screen or a table, both at the original's 60 frames a second.
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <future>
@@ -22,6 +23,9 @@
 #include "platform/AudioDevice.h"
 #include "platform/Window.h"
 #include "core/Keys.h"
+#include "core/PadMap.h"
+#include "core/Rumble.h"
+#include "platform/Gamepad.h"
 #include "engine/game/TableGame.h"
 
 union SDL_Event;
@@ -85,6 +89,12 @@ class App {
   void saveRecording();
   bool windowEvent(const SDL_Event& e);
   void handleKey(const SDL_Event& e);
+  /// A key of the game's, from the keyboard or a controller.
+  void applyKey(Key k, bool down);
+  /// A controller's buttons, as what they mean on the screen now shown.
+  void handlePad(const SDL_Event& e);
+  void applyPad(const PadMap::Outputs& outputs);
+  PadContext padContext() const;
   /// The frame's size, and how many of its last rows are a table's dot display (0: none).
   void resizeFrame(int width, int height, double pixelAspect, int displayRows = 0);
   void setCrt(bool on);
@@ -111,6 +121,14 @@ class App {
   Window window_;
   Renderer renderer_;
   AudioDevice audio_;
+  Gamepads pads_;
+  PadMap padMap_;
+  bool padText_ = false;  ///< a controller is there and the keyboard has not been used since: prompts name buttons
+  RumbleMixer rumble_;
+  /// The motors told what the pulses still running come to.
+  void shake();
+  bool padCursor_ = false;  ///< a controller has been used in the menu: its cursor is shown
+  std::optional<std::chrono::steady_clock::time_point> quitHeld_;  ///< Back held in the menu since
   Framebuffer frame_;
   AskFont askFont_;  ///< the letters for the screens shown before the game
   Palette palette_;

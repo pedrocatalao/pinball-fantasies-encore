@@ -214,6 +214,11 @@ bool TableGame::startsGame(Key key) const {
   return engine_->CB(at::keysOn) != 0 && engine_->B(at::playersMayJoin) != 0 && engine_->CB(at::quitAsked) != kSet;
 }
 
+bool TableGame::askingQuit() const {
+  // in a game it is the pause that asks; on a waiting table, the table's own script (cs:3196)
+  return engine_->asksToQuit() || engine_->CB(at::quitAsked) == kSet;
+}
+
 bool TableGame::askingName() const { return engine_->W(at::task) == engine_->F(at::highScoreName); }
 
 void TableGame::key(Key key, bool down) {
@@ -383,10 +388,22 @@ void TableGame::follow(const Sight& s) {
   camera_.pos = static_cast<u16>(std::max(camera_.raw >> 4, 0));
 }
 
+namespace {
+/// The pause's three options (the angle, the scrolling, the size of screen), by what is pressed.
+std::string padOptionsText(PadStyle style) {
+  if (style == PadStyle::Keys) return "ASMRD FOR OPTIONS";
+  const PadNames& n = padNames(style);
+  const std::string buttons = std::string(n.west) + " " + std::string(n.east) + " " + std::string(n.south);
+  return buttons + (buttons.size() > 8 ? " OPTIONS" : " FOR OPTIONS");  // (the display is 20 letters wide)
+}
+}  // namespace
+
 void TableGame::frame() {
   if (left()) return;
   syncMusic();
   ++frames_;
+  const PadStyle style = chosenStyle(padText, options_.buttonNames);
+  engine_->setPadText(style, options_.classicPad);
   if (recording_.games.empty()) recording_.frames = frames_;
   if (engine_->exited()) {
     // cs:3a11: the table is left: its picture and its music fade away, in 128 frames
@@ -429,8 +446,8 @@ void TableGame::frame() {
       // what the display says while paused, in turn
       if (!wasPaused_) pauseFrames_ = 0;
       ++pauseFrames_;
-      if (pauseFrames_ == 120) engine_->write("P TO UNPAUSE");
-      else if (pauseFrames_ == 240) engine_->write("ASMRD FOR OPTIONS");
+      if (pauseFrames_ == 120) engine_->write(buttons() != PadStyle::Keys ? std::string(padNames(buttons()).start) + " UNPAUSES" : std::string("P TO UNPAUSE"));
+      else if (pauseFrames_ == 240) engine_->write(padOptionsText(buttons()));
       else if (pauseFrames_ == 360) {
         engine_->write("GAME PAUSED");
         pauseFrames_ = 0;
@@ -447,7 +464,7 @@ void TableGame::frame() {
   const u16 wait = engine_->W(at::task);
   if (wait != lastWait_ && lastWait_ == engine_->F(at::highScoreNameDone) && players() == 1 && failure_.empty()) {
     asking_ = true;
-    engine_->write("SEND ONLINE \\Y OR N]");
+    engine_->write("SEND ONLINE \\" + (buttons() != PadStyle::Keys ? std::string(padNames(buttons()).south) + " OR " + std::string(padNames(buttons()).east) : std::string("Y OR N")) + "]");
   }
   lastWait_ = wait;
 
@@ -505,7 +522,10 @@ void TableGame::draw(u8* frame, Rgb* colours, HdFrame* hd) const {
   view.lamps = lamps_;
   view.ballTrail = ballTrail;
   view.displayTop = dotMatrixTop;
-  screen_->draw(*engine_, frame, view, hd);
+  if (offeredLetter && askingName())
+    engine_->previewInitial(offeredLetter, [&] { screen_->draw(*engine_, frame, view, hd); });
+  else
+    screen_->draw(*engine_, frame, view, hd);
   screen_->colours(*engine_, colours, lamps_);
   if (engine_->exited()) {  // cs:4f3c: every colour by how bright the table still is
     const int level = std::max(leaving_, 0);

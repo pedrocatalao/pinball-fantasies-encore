@@ -239,6 +239,7 @@ void Engine::bounce() {
     }
   }
   if (!kicked) B(at::bumperPending) = 0;
+  else (B(at::material) == material::kicker ? feel_.sling : feel_.bumper) = true;
 
   normal = static_cast<i16>(normal - static_cast<i16>((i32{normal} * 256) / W(at::bounceFactor).s()));
   // How much the ball's spin and its speed along the surface trade. The two gains are scaled
@@ -344,7 +345,10 @@ void Engine::integrate() {
     return static_cast<u16>(v / 0x400);
   };
   W(at::ballY) = move(at::ballYFixed, at::ballVy);
-  if (W(at::ballY).s() >= 0x240) B(at::ballLost) = kSet;
+  if (W(at::ballY).s() >= 0x240) {
+    if (B(at::ballLost) != kSet) feel_.drain = true;
+    B(at::ballLost) = kSet;
+  }
   W(at::ballX) = move(at::ballXFixed, at::ballVx);
   for (std::size_t i = 1; i < kSteps; ++i) steps_[i - 1] = steps_[i];
   if (stepsKept_ < kSteps) ++stepsKept_;
@@ -544,6 +548,7 @@ void Engine::bindPlunger() {
   bind(at::plungerLetGo, [=, this] {
     if (const u8 pull = B(at::plungerPull); pull != 0) {
       if (B(at::ballOnPlunger) != 0) {  // a ball waits on it
+        feel_.launch = pull;
         i16 speed = static_cast<i16>((high() ? -166 : -138) * pull - chance(0x100, W(at::loopCounter) & 0xff));
         if (angle_ == tableAngle::steeper) speed = static_cast<i16>(speed * 5 / 4);  // this version's steeper table
         if (B(at::loopCounter, 2) != kSet) {  // (that is at::codeChanged)

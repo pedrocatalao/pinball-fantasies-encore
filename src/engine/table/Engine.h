@@ -2,6 +2,10 @@
 // The engine the four tables share, written again routine by routine from Party Land's
 // program (docs/own-engine.md). A comment "cs:1234" is where the routine is in TABLE1.PRG.
 #include <array>
+#include <functional>
+
+#include "core/PadMap.h"
+#include "core/Rumble.h"
 #include <optional>
 #include <random>
 #include <string_view>
@@ -369,6 +373,16 @@ class Engine : public Program {
   /// spaces, and \ and ] for brackets. What the display showed is not kept: for while the
   /// game is paused, which keeps it and puts it back.
   void write(std::string_view text);
+  /// The texts of the table's that name keys, naming a controller's buttons instead, or as
+  /// they were. Each new one is as long as the old, so that the display's scripts keep their
+  /// time: only the letters drawn differ.
+  void setPadText(PadStyle style, bool classicLayout);
+  /// What has happened since this was last asked, for a controller's motors. It is only ever
+  /// written by the table, never read: it is no part of the game.
+  Feel takeFeel() { return std::exchange(feel_, {}); }
+  /// The best score's line with `letter` in the next initial's place, for as long as `draw`
+  /// runs, and then everything as it was: the table itself never has it until it is typed.
+  void previewInitial(u8 letter, const std::function<void()>& draw);
   /// Where the ball was after each of its last steps (there are four to a frame), the newest
   /// last: in 1024ths of a dot.
   struct Step {
@@ -518,6 +532,7 @@ class Engine : public Program {
 
   /// A routine not written yet: says so, with its place.
   void todo(u16 partyLandAddress) { call(F(partyLandAddress)); }
+  void flipperHeard();       ///< a live flipper struck: its sound, and felt
   void effect(u16 record);  ///< plays the four-byte effect record at Party Land's address
 
   bool high() { return B(at::highResolution) == kSet; }
@@ -559,6 +574,14 @@ class Engine : public Program {
   int restFrames_ = 0;       ///< (amended) frames the ball in play has stood still
   i16 restX_ = 0, restY_ = 0;
   void freeTrappedBall();
+  Feel feel_;
+  struct Relabelled {
+    std::size_t at;
+    std::vector<u8> before;
+  };
+  std::vector<Relabelled> relabelled_;
+  PadStyle padText_ = PadStyle::Keys;
+  bool padTextClassic_ = false;
   bool nudgeDue_ = false;
   bool ballDrawn_ = false;  ///< the original drew the ball in this frame  ///< the table was shaken: counted when the frame's rules are run
   bool spinDue_ = false;  ///< the ball was put somewhere: its spin is drawn when it next moves
