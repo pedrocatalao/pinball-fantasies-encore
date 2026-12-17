@@ -160,7 +160,7 @@ constexpr int skip = 0x80;
 }  // namespace
 
 Front::Front(ByteView prg, ByteView module, const Config& config, int returningFrom, PortableLock portableLock,
-             bool portableError, const MenuBanner* dreams)
+             bool portableError, std::vector<MenuBanner> dreams)
     : music_(48000), options_(config.options), saved_(config.options), returningFrom_(returningFrom),
       portableLock_(portableLock), portableError_(portableError) {
   if (prg.size() < 0x400 + 0x4daa0) throw DataError("INTRO.PRG is not the program it should be");
@@ -177,16 +177,16 @@ Front::Front(ByteView prg, ByteView module, const Config& config, int returningF
   ds(var::noMusic) = options_.noMusic;
   ds(var::resolution) = static_cast<u8>(options_.resolution);
   ds(var::mono) = options_.mono;
-  if (dreams) dreams_ = *dreams;
+  dreams_ = std::move(dreams);
   // (this version: with Dreams there, the panel says how to reach it, where it said how to skip)
-  if (dreams_) {
+  if (!dreams_.empty()) {
     std::memcpy(&image_[std::size_t{seg::code} * 16 + code::leftTextMenu + 9 * 12], "ARROWS- MORE", 12);
     // the panel's words while Dreams' page is shown: ten lines of twelve letters, kept among
     // the original's code, which is not run here
     static constexpr std::string_view kPanel = "F1- IGNITION"
                                                "            "
-                                               "            "
-                                               "            "
+                                               "F2- STEEL   "
+                                               "    WHEEL   "
                                                "            "
                                                "            "
                                                "            "
@@ -309,8 +309,8 @@ void Front::setPadText(PadStyle detected) {
       panel({"D-PAD PICKS", "A TABLE", "", south + " - PLAY", "", west + " FOR", "OPTIONS", "HOLD " + back, "TO QUIT", ""}), keyText_[0]);
   put(intro::code::leftTextOptions,
       panel({"USE THE", "D-PAD", "TO SELECT AN", "OPTION", "", "TOGGLE WITH", south, "", east + " GOES BACK", ""}), keyText_[1]);
-  if (dreams_)
-    put(kDreamsPanel, panel({"IGNITION", "", south + " - PLAY", "", west + " FOR", "OPTIONS", "", "D-PAD - BACK", "", ""}), keyText_[2]);
+  if (!dreams_.empty())
+    put(kDreamsPanel, panel({"D-PAD PICKS", "A TABLE", "", south + " - PLAY", "", west + " FOR", "OPTIONS", "", "PAST EITHER", "END - BACK"}), keyText_[2]);
 }
 
 void Front::writeOptionWord(int row) {
@@ -1155,22 +1155,25 @@ Front::Task Front::optionsMenu() {
   }
 }
 
-void Front::reduceBanner() {
+void Front::reduceBanner(std::size_t which) {
+  const MenuBanner& art = dreams_[which];
+  std::array<u8, 48>& colours = bannerColours_[which];
+  Bytes& dots = bannerDots_[which];
   // The panel is drawn with the upper banner's colours: those it uses stay as it has them (as
   // the four tables' banners keep them), and the banner may use them too. The rest are chosen
   // for it, each moved to the middle of the dots nearest to it until they settle.
   static constexpr std::array<int, 11> kPanels = {0, 2, 3, 6, 7, 8, 9, 10, 11, 13, 15};
   static constexpr std::array<int, 5> kOwn = {1, 4, 5, 12, 14};
   const u8* panel = &farByte(dsw(static_cast<u16>(var::pictureSegments + pictures::left)), dsw(static_cast<u16>(var::pictureCmaps + pictures::left)));
-  for (const int c : kPanels) std::copy_n(panel + c * 3, 3, &bannerColours_[static_cast<std::size_t>(c * 3)]);
+  for (const int c : kPanels) std::copy_n(panel + c * 3, 3, &colours[static_cast<std::size_t>(c * 3)]);
 
   std::array<int, 256> often{};
-  for (const u8 dot : dreams_->dots) ++often[dot];
+  for (const u8 dot : art.dots) ++often[dot];
   auto apart = [&](int dot, int c) {
     int sum = 0;
     static constexpr int kSeen[3] = {3, 5, 2};  // (how much the eye makes of each part)
     for (std::size_t n = 0; n < 3; ++n) {
-      const int d = dreams_->colours[static_cast<std::size_t>(dot) * 3 + n] - bannerColours_[static_cast<std::size_t>(c) * 3 + n];
+      const int d = art.colours[static_cast<std::size_t>(dot) * 3 + n] - colours[static_cast<std::size_t>(c) * 3 + n];
       sum += kSeen[n] * d * d;
     }
     return sum;
@@ -1183,7 +1186,7 @@ void Front::reduceBanner() {
     long most = -1;
     for (int dot = 0; dot < 256; ++dot)
       if (const long miss = static_cast<long>(often[static_cast<std::size_t>(dot)]) * apart(dot, nearest(dot)); miss > most) most = miss, worst = dot;
-    std::copy_n(&dreams_->colours[static_cast<std::size_t>(worst) * 3], 3, &bannerColours_[static_cast<std::size_t>(c) * 3]);
+    std::copy_n(&art.colours[static_cast<std::size_t>(worst) * 3], 3, &colours[static_cast<std::size_t>(c) * 3]);
     usable.push_back(c);
   }
   for (int round = 0; round < 12; ++round) {
@@ -1192,53 +1195,57 @@ void Front::reduceBanner() {
       const long n = often[static_cast<std::size_t>(dot)];
       if (n == 0) continue;
       auto& s = sum[static_cast<std::size_t>(nearest(dot))];
-      for (std::size_t p = 0; p < 3; ++p) s[p] += n * dreams_->colours[static_cast<std::size_t>(dot) * 3 + p];
+      for (std::size_t p = 0; p < 3; ++p) s[p] += n * art.colours[static_cast<std::size_t>(dot) * 3 + p];
       s[3] += n;
     }
     for (const int c : kOwn)
       if (const auto& s = sum[static_cast<std::size_t>(c)]; s[3] > 0)
-        for (std::size_t p = 0; p < 3; ++p) bannerColours_[static_cast<std::size_t>(c) * 3 + p] = static_cast<u8>(s[p] / s[3]);
+        for (std::size_t p = 0; p < 3; ++p) colours[static_cast<std::size_t>(c) * 3 + p] = static_cast<u8>(s[p] / s[3]);
   }
   std::array<u8, 256> as{};
   for (int dot = 0; dot < 256; ++dot) as[static_cast<std::size_t>(dot)] = static_cast<u8>(nearest(dot));
-  bannerDots_.resize(dreams_->dots.size());
-  std::transform(dreams_->dots.begin(), dreams_->dots.end(), bannerDots_.begin(), [&](u8 dot) { return as[dot]; });
+  dots.resize(art.dots.size());
+  std::transform(art.dots.begin(), art.dots.end(), dots.begin(), [&](u8 dot) { return as[dot]; });
 }
 
-void Front::bannerRow(int row) {
+void Front::bannerRow(std::size_t which, int row) {
   constexpr int kBytes = MenuBanner::kWidth / 8;
   for (int b = 0; b < kBytes; ++b) {
-    const u16 at = static_cast<u16>(kBannerTop + row * 80 + b);
+    const u16 at = static_cast<u16>((which ? kBannerBottom : kBannerTop) + row * 80 + b);
     for (std::size_t plane = 0; plane < 4; ++plane) {
       u8 v = 0;
       for (int bit = 0; bit < 8; ++bit)
-        v = static_cast<u8>((v << 1) | ((bannerDots_[static_cast<std::size_t>(row) * MenuBanner::kWidth + static_cast<std::size_t>(b * 8 + bit)] >> plane) & 1));
+        v = static_cast<u8>((v << 1) | ((bannerDots_[which][static_cast<std::size_t>(row) * MenuBanner::kWidth + static_cast<std::size_t>(b * 8 + bit)] >> plane) & 1));
       planes_[plane][at] = v;
     }
     forget(at);
   }
-  bannerTop_[static_cast<std::size_t>(row) % 96] = true;
+  (which ? bannerBottom_ : bannerTop_)[static_cast<std::size_t>(row) % 96] = true;
 }
 Front::Task Front::dreamsPage() {
-  // The banners give way to Ignition's, drawn in the same way, and the panel names it.
+  // The banners give way to Dreams', drawn in the same way, and the panel names them.
   auto panel = [this](u16 words) {
     scrollerText_ = words;
     scrollerShowsText_ = false;
     scrollerCount_ = 1;
   };
   co_await rubOutBanners();
-  reduceBanner();  // (the panel's picture is unpacked by now)
-  setDac(palette::top, bannerColours_.data(), 0x30);
+  const std::size_t banners = std::min<std::size_t>(dreams_.size(), 2);
+  for (std::size_t n = 0; n < banners; ++n) reduceBanner(n);  // (the panel's picture is unpacked by now)
+  setDac(palette::top, bannerColours_[0].data(), 0x30);
+  setDac(palette::bottom, bannerColours_[banners - 1].data(), 0x30);
   level_ = 1.0f;
   splitPalette_ = true;
-  // (what the screen fades from, if the table is chosen)
-  std::copy(bannerColours_.begin(), bannerColours_.end(), &ds(var::leavePaletteTop));
+  // (what the screen fades from, if a table is chosen)
+  std::copy(bannerColours_[0].begin(), bannerColours_[0].end(), &ds(var::leavePaletteTop));
+  std::copy(bannerColours_[banners - 1].begin(), bannerColours_[banners - 1].end(), &ds(var::leavePalette));
   showing_ = Showing::Page;  // (the tall screen: the card as it is, not the four banners)
   panel(kDreamsPanel);
   for (u16 at = var::warpTable;;) {
     const u8 row = ds(at);
     if (row != kWarpEnd) {
-      if (row < MenuBanner::kRows) bannerRow(row);
+      if (row < MenuBanner::kRows)
+        for (std::size_t n = 0; n < banners; ++n) bannerRow(n, row);
       ++at;
       continue;
     }
@@ -1252,8 +1259,9 @@ Front::Task Front::dreamsPage() {
     co_await nextFrame();
     const u8 k = takeKey();
     if (k == scan::escape || k == scan::left || k == scan::right) break;
-    if (k == scan::f1 || k == scan::enter) {
-      launch_ = kIgnition;
+    if (k == scan::f1 || (k == scan::f1 + 1 && banners > 1) || k == scan::enter) {
+      if (k != scan::enter) dreamsSelected_ = k == scan::f1 + 1 ? 1 : 0;
+      launch_ = kIgnition + dreamsSelected_;
       break;
     }
     if (k == scan::f5) {
@@ -1261,12 +1269,13 @@ Front::Task Front::dreamsPage() {
       break;
     }
   }
-  onDreams_ = false;
+  // (a table chosen: the page stands while the screen fades, and the frame stays where it is)
   if (launch_ < 0) {
+    onDreams_ = false;
     co_await rubOutBanners();
     panel(wantOptions_ ? code::leftTextOptions : code::leftTextMenu);
+    showing_ = Showing::Banners;
   }
-  showing_ = Showing::Banners;
 }
 
 Front::Task Front::menu() {
@@ -1332,7 +1341,7 @@ Front::Task Front::menu() {
   idle_ = 0x21c;
 
   // back from a Dreams table: its page is the one shown
-  bool toDreams = returningFrom_ == kIgnition && dreams_;
+  bool toDreams = returningFrom_ >= kIgnition && !dreams_.empty();
 
   for (;;) {  // cs:1a55
     for (int n = 0; n < 0x14; ++n) {
@@ -1360,7 +1369,7 @@ Front::Task Front::menu() {
     for (;;) {  // cs:1b3a
       co_await nextFrame();
       const u8 k = takeKey();
-      if (dreams_ && (toDreams || k == scan::left || k == scan::right)) {
+      if (!dreams_.empty() && (toDreams || k == scan::left || k == scan::right)) {
         toDreams = false;
         next = Next::Dreams;
         break;
@@ -1427,7 +1436,7 @@ Front::Task Front::main() {
 
   setw(var::tablePair, 0);
   pageAt_ = 2;
-  if (returningFrom_ >= kTable3 && returningFrom_ != kIgnition) {  // back from one of the last two tables: theirs are the banners shown
+  if (returningFrom_ >= kTable3 && returningFrom_ < kIgnition) {  // back from one of the last two tables: theirs are the banners shown
     setw(var::tablePair, kPair34);
     pageAt_ = 4;
     setw(var::pages, var::scoresTables34);
@@ -1454,8 +1463,20 @@ Front::View Front::view() const {
 }
 
 void Front::moveCursor(int by) {
-  if (dreams_ && (selected_ + by < 0 || selected_ + by >= 4)) {
+  const int theirs = static_cast<int>(std::min<std::size_t>(dreams_.size(), 2));
+  if (onDreams_) {
+    if (dreamsSelected_ + by >= 0 && dreamsSelected_ + by < theirs) {
+      dreamsSelected_ += by;
+    } else {  // back to the four, at the end of them gone past
+      selected_ = by > 0 ? 0 : 3;
+      setw(var::tablePair, by > 0 ? 0 : kPair34);  // (its banners are the ones to bring up)
+      key(Key::ArrowLeft, true);
+    }
+    return;
+  }
+  if (theirs != 0 && (selected_ + by < 0 || selected_ + by >= 4)) {
     selected_ = (selected_ + by + 4) % 4;
+    dreamsSelected_ = by > 0 ? 0 : theirs - 1;
     key(Key::ArrowRight, true);  // to Dreams' page
     return;
   }
@@ -1470,7 +1491,8 @@ void Front::drawCursor(u8* frame, HdFrame* hd) const {
   constexpr int kLeft = 160, kAcross = 440, kDown = 95 * 2, kThick = 4;
   int top = 0;
   if (onDreams_) {
-    top = tall() ? (120 + 10) * 2 : 10 * 2;  // the upper banner's place (the tall screen shows the card in its middle)
+    top = (dreamsSelected_ ? 135 : 10) * 2;    // the upper banner's place, or the lower's
+    if (tall()) top += 120 * 2;                // (the tall screen shows the card in its middle)
   } else if (tall()) {
     static constexpr int kBanner[4] = {12, 132, 252, 372};
     top = kBanner[selected_] * 2;

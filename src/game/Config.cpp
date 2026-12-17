@@ -20,6 +20,7 @@ Config Config::defaults() {
   c.highScores[2] = {hs("TSP", "50000000"), hs("ANY", "25000000"), hs("J L", "10000000"), hs("ICE", "5000000")};
   c.highScores[3] = {hs("TSP", "100000000"), hs("ICE", "50000000"), hs("ANY", "25000000"), hs("J L", "10000000")};
   c.highScores[4] = {hs("TSP", "2000000"), hs("ICE", "1000000"), hs("ANY", "500000"), hs("J L", "250000")};
+  c.highScores[5] = {hs("TSP", "2000000"), hs("ICE", "1000000"), hs("ANY", "500000"), hs("J L", "250000")};
   return c;
 }
 
@@ -41,7 +42,7 @@ Config Config::load(const std::filesystem::path& dir, const std::filesystem::pat
     c.options.resolution = b[4] >= 1 && b[4] <= 3 ? static_cast<Resolution>(b[4]) : Resolution::Normal;
     c.options.mono = b[5] == 1;
   }
-  for (int t = 0; t < 5; ++t) {
+  for (int t = 0; t < 6; ++t) {
     auto hi = read(hiFile({}, t).string());
     if (!hi || hi->size() != 0x40) continue;
     for (std::size_t i = 0; i < 4; ++i) {

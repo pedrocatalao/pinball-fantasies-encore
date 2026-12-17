@@ -353,13 +353,15 @@ bool App::init() {
   if (!dreamsDir) dreamsDir = file::findCaseInsensitive(files_.directory.parent_path(), "DREAMS");
   if (dreamsDir && (options_.dreamsSpike || file::findCaseInsensitive(*dreamsDir, "PD.EXE"))) {
     try {
-      dreams_ = encore::DreamsSpike::load(*dreamsDir);
+      std::vector<encore::DreamsSpike> tables;
+      for (int table = 0; table < 2; ++table) tables.push_back(encore::DreamsSpike::load(*dreamsDir, table));
+      dreams_ = std::move(tables);
     } catch (const std::exception& e) {
       log::error(std::string("Pinball Dreams is left out: ") + e.what());
     }
   }
-  if (options_.dreamsSpike && dreams_) {
-    openTable(encore::Front::kIgnition);
+  if (options_.dreamsSpike && !dreams_.empty()) {
+    openTable(encore::Front::kIgnition + std::clamp(options_.dreamsTable, 0, 1));
   } else if (!options_.replays.empty() && openReplay(options_.replays[0])) {
     nextReplay_ = 1;
   } else if (options_.table >= 1 && options_.table <= 4) {
@@ -564,9 +566,9 @@ void App::openIntro(int returningFrom) {
   showLooks();  // (into the options the menu is made with)
   // (whether PORTABLE can be changed is looked into now, for the options page the menu has)
   portableLock_ = portableLock(!portable_, dataSize(saveDir_));
-  std::optional<encore::MenuBanner> banner;
-  if (dreams_) banner = dreams_->banner();
-  intro_ = std::make_unique<encore::Front>(*prg, *mod, config_, returningFrom, portableLock_, portableError_, banner ? &*banner : nullptr);
+  std::vector<encore::MenuBanner> banners;
+  for (const encore::DreamsSpike& table : dreams_) banners.push_back(table.banner());
+  intro_ = std::make_unique<encore::Front>(*prg, *mod, config_, returningFrom, portableLock_, portableError_, std::move(banners));
   holdHd(false);
   showLooks();
   intro_->setPanelStrip(panelStrip_[0], panelStrip_[1]);
@@ -592,9 +594,9 @@ void App::openTable(int index, const encore::Recording* recording) {
   audio_.setSource({});
   intro_.reset();
   table_.reset();
-  // Ignition is played on Party Land's program, with its picture and rules in that one's place.
-  const bool ignition = index == encore::Front::kIgnition;
-  const int program = ignition ? 0 : index;
+  // A Dreams table is played on Party Land's program, with its picture and rules in that one's place.
+  const bool theirs = index >= encore::Front::kIgnition;
+  const int program = theirs ? 0 : index;
   const auto prg = file::readAll(files_.tables[static_cast<std::size_t>(program)]);
   const auto mod = file::readAll(files_.tableMusic[static_cast<std::size_t>(program)]);
   if (!prg || !mod) throw DataError("cannot read the table files");
@@ -614,8 +616,8 @@ void App::openTable(int index, const encore::Recording* recording) {
     setup.highScores = config_.highScores[static_cast<std::size_t>(index)];
     setup.seed = static_cast<u64>(std::chrono::steady_clock::now().time_since_epoch().count());
   }
-  if (ignition) setup.dreams = &*dreams_;
-  holdHd(ignition);
+  if (theirs) setup.dreams = &dreams_.at(static_cast<std::size_t>(index - encore::Front::kIgnition));
+  holdHd(theirs);
   table_ = std::make_unique<encore::TableGame>(tablePrg_, tableMod_, program, setup);
   showLooks();
   if (recording) table_->playBack(recording);
@@ -627,7 +629,7 @@ void App::openTable(int index, const encore::Recording* recording) {
   resizeTableFrame();
   audio_.setSource([t = table_.get()](float* out, int frames) { t->sound(out, frames); });
   loadFlipperPictures(program);
-  log::info(ignition ? std::string("opened Ignition") : "opened table " + std::to_string(index + 1));
+  log::info(theirs ? std::string("opened a Pinball Dreams table") : "opened table " + std::to_string(index + 1));
 }
 
 /// Plays a recording, dropped on the program or its window or named on its command line, on
@@ -727,8 +729,8 @@ void App::newGame() {
   }
   setup.seed = static_cast<u64>(std::chrono::steady_clock::now().time_since_epoch().count());
   audio_.setSource({});
-  if (onIgnition()) setup.dreams = &*dreams_;
-  table_ = std::make_unique<encore::TableGame>(tablePrg_, tableMod_, onIgnition() ? 0 : index, setup);
+  if (onDreams()) setup.dreams = &dreams_.at(static_cast<std::size_t>(index - encore::Front::kIgnition));
+  table_ = std::make_unique<encore::TableGame>(tablePrg_, tableMod_, onDreams() ? 0 : index, setup);
   showLooks();
   audio_.setSource([t = table_.get()](float* out, int frames) { t->sound(out, frames); });
   recordingSaved_ = false;
@@ -791,7 +793,7 @@ void App::handleKey(const SDL_Event& e) {
     return;
   }
   if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_F10) {
-    if (renderer_.hasHdPictures() && !(table_ && onIgnition())) setHd(!renderer_.hdEnabled());
+    if (renderer_.hasHdPictures() && !(table_ && onDreams())) setHd(!renderer_.hdEnabled());
     return;
   }
   // and the sound's, beside them: 0, which nothing in the game uses
@@ -880,11 +882,10 @@ void App::applyPad(const PadMap::Outputs& outputs) {
         // (the first press only shows where the cursor is)
         if (intro_->view() == encore::Front::View::Dreams) {
           if (o.command == PadCommand::Launch) {
-            intro_->key(Key::F1, true);
-          } else {  // back to the four, at the end of them gone past
+            intro_->key(Key::Enter, true);  // (the one the cursor is on)
+          } else {
             intro_->showCursor(padCursor_ = true);
-            intro_->setCursor(o.command == PadCommand::CursorNext ? 0 : 3);
-            intro_->key(Key::ArrowLeft, true);
+            intro_->moveCursor(o.command == PadCommand::CursorNext ? 1 : -1);
           }
           break;
         }
@@ -971,7 +972,7 @@ void App::update(double dt) {
       }
       if (!sound_) table_->noSound();
       // (no recording of Ignition is kept or sent: one would play back on Party Land)
-      if (!onIgnition() && !recordingSaved_ && !table_->recording().games.empty()) {
+      if (!onDreams() && !recordingSaved_ && !table_->recording().games.empty()) {
         saveRecording();
         recordingSaved_ = true;
       }

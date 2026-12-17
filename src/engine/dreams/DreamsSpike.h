@@ -26,15 +26,18 @@ class DreamsSpike {
   };
   const std::vector<Gate>& gates() const { return gates_; }
 
-  /// Reads PD.EXE, TABLE2M.IGN, TBLDETLO.IGN and PDTIT.VGA from `dir`. Throws DataError.
-  static DreamsSpike load(const std::filesystem::path& dir);
+  /// Reads PD.EXE, the table's picture and maps, and PDTIT.VGA from `dir`. The table is PD.EXE's
+  /// number for it: 0 Ignition, 1 Steel Wheel. Throws DataError.
+  static DreamsSpike load(const std::filesystem::path& dir, int table = 0);
+  int table() const { return table_; }
 
-  /// Ignition's music (LEVEL1.MOD), and what PD.EXE plays of it for each thing it asks for.
+  /// The table's music (LEVELn.MOD), and what PD.EXE plays of it for each thing it asks for.
   struct Sounds {
     std::array<u8, 18> jingles{};  ///< a jingle's place in the module
     std::array<u8, 8> tunes{};     ///< a tune's
     std::array<u8, 19> effects{};  ///< an effect's sample
     u8 mainTune = 0;               ///< the place played between balls
+    u16 period = 0;                ///< the period the effects are played at
   };
   const Sounds& sounds() const { return sounds_; }
   const Bytes& music() const { return music_; }
@@ -49,7 +52,7 @@ class DreamsSpike {
   const Bytes& picture() const { return picture_; }
   /// PD.EXE's data as loaded, for the rules; and the number of the map's line at each dot.
   const dreams::PdMemory& memory() const { return memory_; }
-  const Bytes& events() const { return events_; }
+  const std::array<Bytes, 2>& events() const { return events_; }
   /// Ignition's ball, in its own colours.
   const BallSprite& ball() const { return ball_; }
   /// Ignition's own pictures of its flippers, left then right, each from at rest to raised.
@@ -57,6 +60,8 @@ class DreamsSpike {
 
  private:
   void layGates(Engine& engine) const;
+  void layRamps(Engine& engine) const;
+  int table_ = 0;
   Bytes picture_;
   std::array<u8, 768> palette_{};  ///< 6 bits a part, as the video card takes them
   Bytes walls_, marks_, slopes_;   ///< masks of 40 bytes a row, 576 rows
@@ -66,7 +71,18 @@ class DreamsSpike {
   Bytes music_;
   Bytes title_;                         ///< PDTIT.VGA: the four tables' banners, one under another
   std::array<u8, 768> titleColours_{};  ///< and their colours, 6 bits a part
-  Bytes events_;
+  std::array<Bytes, 2> events_;  ///< the playfield's, and the ramps'
+  /// The second level's walls and slopes, and what of the picture hides a ball under it; all
+  /// empty where a table has no ramps. And where the ball changes level: boxes, going up and down.
+  Bytes rampWalls_, cover_;
+  struct Box {
+    int x0, y0, x1, y1;
+  };
+  std::vector<Box> up_, down_;
+  /// The lines that change the pull on the ball, on the ground and on the ramps, a byte a dot of
+  /// Dreams': kEase or kSteep where there is one. Empty where a table has none.
+  static constexpr u8 kEase = 1, kSteep = 2;
+  Bytes pull_[2];
   std::vector<std::vector<TableScreen::Bat>> bats_;
   BallSprite ball_;
 };

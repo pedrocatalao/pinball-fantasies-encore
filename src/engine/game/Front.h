@@ -151,12 +151,12 @@ class Front {
 
   /// `prg` is INTRO.PRG; `module` is INTRO.MOD the first time and MOD2.MOD after a table.
   /// `returningFrom` is the table come back from (0 to 3), or -1 the first time, which shows
-  /// the slides. `dreams` is Ignition's banner, where Pinball Dreams' files are: it adds a page of its own,
+  /// the slides. `dreams` is the banners of Pinball Dreams' tables, where its files are: they add a page of their own,
   /// reached from the banners with the left and right arrows. `scores` are the four tables' best scores, for its pages of them.
   /// `portableLock` says why PORTABLE cannot be changed, if it cannot, and `portableError`
   /// that the last change of it failed (shown as its value the next time the options open).
   Front(ByteView prg, ByteView module, const Config& config, int returningFrom,
-        PortableLock portableLock = PortableLock::None, bool portableError = false, const MenuBanner* dreams = nullptr);
+        PortableLock portableLock = PortableLock::None, bool portableError = false, std::vector<MenuBanner> dreams = {});
   ~Front();
   Front(const Front&) = delete;
   Front& operator=(const Front&) = delete;
@@ -175,16 +175,17 @@ class Front {
   void moveCursor(int by);
   void setCursor(int table) {
     if (table >= 0 && table < kIgnition) selected_ = table;
+    if (table >= kIgnition && table < kIgnition + 2) dreamsSelected_ = table - kIgnition;
   }
   /// The panel's instructions name a controller's buttons, or (as the program has them) keys.
   void setPadText(PadStyle style);
   int cursorTable() const { return selected_; }
 
-  static constexpr int kIgnition = 4;  ///< Pinball Dreams' first table, after the four
+  static constexpr int kIgnition = 4;  ///< Pinball Dreams' first table, after the four; Steel Wheel is next
 
   struct Action {
     enum class Kind { None, OpenTable, SaveOptions, Quit } kind = Kind::None;
-    int table = 0;  ///< 0 to 3, or kIgnition
+    int table = 0;  ///< 0 to 3, or kIgnition or the next
   };
   /// One frame, a sixtieth of a second.
   Action frame();
@@ -327,11 +328,12 @@ class Front {
   MusicDriver music_;
   Options options_, saved_;
   int returningFrom_;
-  std::optional<MenuBanner> dreams_;
-  std::array<u8, 48> bannerColours_{};  ///< Ignition's banner's sixteen, and its dots in them
-  Bytes bannerDots_;
-  void reduceBanner();
-  void bannerRow(int row);  ///< a row of Ignition's banner, where the upper banner is
+  std::vector<MenuBanner> dreams_;  ///< Pinball Dreams' tables' banners, upper then lower
+  std::array<std::array<u8, 48>, 2> bannerColours_{};  ///< each of those banners' sixteen, and its dots in them
+  int dreamsSelected_ = 0;  ///< which of Dreams' tables the cursor is on
+  std::array<Bytes, 2> bannerDots_;
+  void reduceBanner(std::size_t which);
+  void bannerRow(std::size_t which, int row);  ///< a row of one of Dreams' banners, upper or lower
   std::array<std::vector<u8>, 4> planes_;
   std::array<u8, 4> latch_{};
   u8 planeMask_ = 0x0f, readPlane_ = 0, setReset_ = 0, enableSetReset_ = 0;

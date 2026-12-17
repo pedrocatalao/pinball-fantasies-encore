@@ -1,5 +1,5 @@
 #include "engine/dreams/DreamsSpike.h"
-#include "engine/dreams/Ignition.h"
+#include "engine/dreams/DreamsTable.h"
 #include "engine/game/TableGame.h"
 
 #include <algorithm>
@@ -111,7 +111,7 @@ bool same(const HighScores& a, const HighScores& b) {
 TableGame::TableGame(ByteView prg, ByteView module, int table, const Setup& setup)
     : options_(setup.options), music_(48000) {
   if (setup.dreams)
-    engine_ = std::make_unique<Ignition>(prg, *setup.dreams);
+    engine_ = std::make_unique<DreamsTable>(prg, *setup.dreams);
   else
     engine_ = make(prg, table);
   if (setup.picture) {
@@ -125,7 +125,7 @@ TableGame::TableGame(ByteView prg, ByteView module, int table, const Setup& setu
   link_ = std::make_unique<TableMusic>(*engine_, music_);
   music_.conductor = link_.get();
   if (setup.dreams) {
-    link_->foreign = &static_cast<Ignition&>(*engine_).module();
+    link_->foreign = &static_cast<DreamsTable&>(*engine_).module();
     music_.setClock(link_->foreign->clock);
   }
   engine_->sound = link_.get();

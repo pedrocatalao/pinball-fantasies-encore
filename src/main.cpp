@@ -21,7 +21,8 @@ namespace {
 void usage() {
   std::puts("Pinball Fantasies: Encore!\n"
             "  --data <dir>     folder with the original game files (INTRO.PRG, TABLE1.PRG, ...)\n"
-            "  --dreams-spike <dir>  Pinball Dreams' folder, and straight to Ignition\n"
+            "  --dreams-spike <dir>  Pinball Dreams' folder, and straight to one of its tables\n"
+            "  --dreams-table <n>    with --dreams-spike: 1 Ignition (the default), 2 Steel Wheel\n"
             "  --table <1-4>    open a table directly instead of the menu\n"
             "  --fullscreen     start in fullscreen\n"
             "  --skip-intro     go straight to the table chooser\n"
@@ -54,6 +55,7 @@ int main(int argc, char** argv) {
     auto next = [&]() -> const char* { return i + 1 < argc ? argv[++i] : ""; };
     if (a == "--data") options.dataDir = next();
     else if (a == "--dreams-spike") options.dreamsSpike = next();
+    else if (a == "--dreams-table") options.dreamsTable = std::atoi(next()) - 1;
     else if (a == "--table") options.table = std::atoi(next());
     else if (a == "--fullscreen") options.fullscreen = true;
     else if (a == "--skip-intro") options.skipIntro = true;

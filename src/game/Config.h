@@ -64,7 +64,7 @@ using HighScores = std::array<HighScore, 4>;
 
 struct Config {
   Options options;
-  std::array<HighScores, 5> highScores;  ///< the four tables', and Ignition's (engine/dreams)
+  std::array<HighScores, 6> highScores;  ///< the four tables', Ignition's and Steel Wheel's (engine/dreams)
 
   static Config defaults();
   /// Reads PINBALL.CFG and TABLEn.HI from `dir`, or failing that from `fallbackDir` (the

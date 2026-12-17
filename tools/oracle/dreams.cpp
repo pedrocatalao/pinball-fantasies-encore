@@ -3,7 +3,7 @@
 // frame the two data segments must be the same, byte for byte. No video or sound: the few
 // routines of a frame that only draw are made to return at once.
 //
-//   encore-oracle-dreams <PinballDreams dir> [seeds] [frames]
+//   encore-oracle-dreams <PinballDreams dir> [seeds] [frames] [table: 1 Ignition, 2 Steel Wheel]
 #include <cstdio>
 #include <cstdlib>
 #include <random>
@@ -86,6 +86,7 @@ int main(int argc, char** argv) {
     return 2;
   }
   const int seeds = argc > 2 ? std::atoi(argv[2]) : 20, frames = argc > 3 ? std::atoi(argv[3]) : 20000;
+  const int table = argc > 4 ? std::atoi(argv[4]) - 1 : 0;
   std::set<u16> handlers;
   std::vector<bool> reached(0x10000);
   int bad = 0, released = 0;
@@ -98,8 +99,9 @@ int main(int argc, char** argv) {
     pd.cpu.coverageSegment = kLoad;
     PdMemory mine = PdMemory::load(path);
     PdRules rules(mine);
-    rules.setup();
-    pd.call(0x07a9);
+    rules.setup(table);
+    pd.data(at::tableNumber) = static_cast<u8>(table);
+    pd.call(table == 0 ? 0x07a9 : 0x0901);
     pd.call(0x0e08);
     for (u16 i : {0x6563, 0x6564, 0x9c14, 0x64de, 0x64df, 0x64e0, 0x64e1, 0x64e2}) pd.data(i) = mine.data[i];
 
@@ -115,10 +117,11 @@ int main(int argc, char** argv) {
     // where there is something to hit
     struct Box { u16 x0, y0, x1, y1; };
     std::vector<Box> boxes;
-    for (u16 list : {at::hitRects, at::lanesA, at::lanesB})
+    // (on the playfield, and on the ramps: pd:2183's lists)
+    for (u16 list : {at::hitRects, at::lanesA, at::lanesB, u16{0x8978}, u16{0x897c}, u16{0x8980}})
       for (u16 r = mine.w(list); mine.w(r) != 0xffff; r = static_cast<u16>(r + 10)) {
         boxes.push_back({mine.w(r), mine.w(r + 2), mine.w(r + 4), mine.w(r + 6)});
-        if (list != at::hitRects) continue;
+        if (list != at::hitRects && list != 0x8978) continue;
         for (u16 t = mine.w(mine.w(r + 8)); t != 0; t = mine.w(t + 4)) boxes.push_back({mine.w(t + 6), mine.w(t + 8), mine.w(t + 10), mine.w(t + 12)});
       }
     std::vector<u8> events;
@@ -142,6 +145,12 @@ int main(int argc, char** argv) {
         for (u16 i : {0x64de, 0x64e0, 0x64e1, 0x64e2}) pd.data(i) = mine.data[i];
       }
       set(at::clock, static_cast<u16>(frame));
+      if (table != 0 && below(300) == 0) {  // up onto the ramps, or down
+        const bool upper = below(2) != 0;
+        rules.setLevel(upper);
+        pd.cpu.r[oracle::Cpu::AX] = upper ? 0x00fe : 0x00fd;
+        pd.call(0x2176);
+      }
       if (below(8) == 0) {
         const Box& box = boxes[below(static_cast<unsigned>(boxes.size()))];
         set(at::ballX, static_cast<u16>(box.x0 + below(box.x1 - box.x0 + 1u)));

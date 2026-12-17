@@ -56,8 +56,11 @@ class PdRules {
  public:
   explicit PdRules(PdMemory& memory) : m(memory) { line_.fill(' '); }
 
-  /// Ignition's lists and lamps (pd:07a9, pd:0e08), and the first player.
-  void setup();
+  /// The table's lists and lamps (pd:07a9 or 0901, and pd:0e08), and the first player. The
+  /// table is PD.EXE's number: 0 Ignition, 1 Steel Wheel.
+  void setup(int table = 0);
+  /// The ball gone up onto the ramps or come down, which have their own things to hit (pd:2183).
+  void setLevel(bool upper);
   /// Whose turn it is, from 0.
   void setPlayer(int player);
   /// A frame of play (pd:1476, without what only draws): the ball's place and the line it

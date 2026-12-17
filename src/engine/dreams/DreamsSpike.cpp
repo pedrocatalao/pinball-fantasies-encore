@@ -23,21 +23,19 @@ constexpr int kTop = kRows - kDreamsRows;
 constexpr int kRadius = 8;
 constexpr u8 kShut = 2;  ///< a dot the fill from the open is not to pass
 
-/// PD.EXE: the header's size, the segment the tables' palettes are in, and Ignition's place in it.
-constexpr std::size_t kHeader = 1024, kPaletteSegment = 0x70c * 16, kIgnitionPalette = 0x1ea8, kTitlePalette = 0x2e50;
+/// PD.EXE: the header's size, and the segment the tables' palettes are in.
+constexpr std::size_t kHeader = 1024, kPaletteSegment = 0x70c * 16, kTitlePalette = 0x2e50;
 
-/// PD.EXE's sound segment, and where Ignition's lists are in it (pd:CODE:1c0d): the jingles'
-/// and effects' by pointers at 3ae and 4ba7, the tunes' by the third at 3a2, the main tunes at
-/// 3ba.
+/// PD.EXE's sound segment (pd:CODE:1c0d), and where its lists are in it, each a word for each
+/// table: pointers to the jingles' places at 3ae, the effects' samples at 4ba7 and the tunes'
+/// places at 3a2 (from its third word), the main tunes a byte each at 3ba, and the effects'
+/// period at 4baf.
 constexpr std::size_t kSoundSegment = 0x1c0d * 16, kJingleList = 0x3ae, kEffectList = 0x4ba7, kTuneList = 0x3a2 + 2 * 2,
-                      kMainTune = 0x3ba, kSoundSize = 0x4c00;
+                      kMainTune = 0x3ba, kEffectPeriod = 0x4baf, kSoundSize = 0x4c00;
 /// PDTIT.VGA: 320 by 200, a byte a dot, with 240 colours in PD.EXE (pd:496f). Ignition's banner is
 /// its first rows.
-constexpr int kTitleWidth = 320, kTitleRows = 200, kBannerRows = 44, kTitleColours = 240;
+constexpr int kTitleWidth = 320, kTitleRows = 200, kBannerRows = 44, kBannerStep = 45, kTitleColours = 240;
 
-/// Where PD.EXE keeps the places of the flippers' pictures (FLIPPERS.SPR's ten, five to a
-/// flipper), ten bytes each: across, a word to spare, down.
-constexpr std::size_t kFlipperPlaces = 0x1265c;
 /// And the ball's picture: for each of the video card's four planes a count of rows, then each
 /// row as a skip, a count and that many bytes, every one a dot four along from the last.
 constexpr std::size_t kBallShape = 0x12724;
@@ -72,8 +70,40 @@ BallSprite readBall(ByteView exe) {
 constexpr int kFrames = 5, kLevel = 2;  ///< a flipper's pictures, and the one that lies level
 /// How far a flipper swings to either side of level, in radians.
 constexpr float kSwing = 25.5f * 3.14159265f / 180.0f;
-/// What each turns about, in Dreams' dots (the middle of the round end of the level picture).
-constexpr int kPivotX[2] = {89, 200}, kPivotY = 460;
+
+/// What differs between the tables' playfields. Places are in Dreams' dots.
+struct Layout {
+  const char* ext;            ///< the picture's and maps' extension
+  std::size_t palette;        ///< in the palettes' segment (the word at 91bf its set-up writes)
+  int colours;                ///< 64 and the word at 8e96
+  std::size_t flipperPlaces;  ///< in the file: the places of the flippers' pictures (the word at 7cca)
+  int pivotX[2], pivotY;      ///< what each turns about (the middle of the round end of the level picture)
+  struct Line { int x0, y0, x1, y1; };
+  std::array<Line, 2> feet;   ///< across the foot of each inlane rail
+  struct Spot { int x, y; };
+  std::array<Spot, 2> open;   ///< in the open, and in the plunger's lane
+  std::vector<Spot> ramps;    ///< inside each ramp
+  std::vector<Spot> bumpers;  ///< their middles
+  std::array<int, 4> slings;  ///< the left one's left and right, the right one's left and right
+  int slingTop, slingBottom;
+  /// Rails whose two lines in the map are a ball's width apart: widening the walls by the ball
+  /// leaves nothing of them, so each is put in down its middle, two dots thick.
+  std::vector<Line> thin;
+  /// A ramp's level top, where this engine's ball comes to a stop: between these it is rolled
+  /// on, to the right. Nothing where right is nought.
+  struct { int left, right, bottom; } crest;
+};
+
+const Layout& layoutOf(int table) {
+  static const Layout layouts[2] = {
+      {"IGN", 0x1ea8, 125, 0x1265c, {89, 200}, 460, {{{89, 445, 75, 466}, {200, 445, 214, 466}}}, {{{145, 300}, {308, 400}}},
+       {}, {{123, 133}, {182, 182}}, {62, 85, 214, 238}, 359, 416, {}, {0, 0, 0}},
+      {"STW", 0x20d6, 110, 0x126c0, {92, 204}, 471, {{{98, 460, 87, 482}, {198, 460, 209, 482}}}, {{{145, 300}, {305, 400}}},
+       {{37, 165}, {160, 185}, {32, 385}, {264, 385}}, {{195, 133}, {258, 133}, {232, 186}}, {43, 76, 222, 254}, 358, 431, {{21, 371, 21, 420}, {274, 371, 274, 420}}, {110, 200, 22}},
+  };
+  if (table < 0 || table > 1) throw DataError("that Dreams table is not ported");
+  return layouts[table];
+}
 
 /// The map's surface codes.
 namespace surface {
@@ -156,6 +186,68 @@ std::vector<DreamsSpike::Gate> readGates(const Bytes& map, const Bytes& angles) 
 
 bool stops(u8 code) { return code != 0 && code != surface::oneWay && code != surface::sensor; }
 
+/// The sensor lines' angles that change the ball's level (pd:CODE:1e02).
+constexpr u8 kGoUp = 0xfe, kGoDown = 0xfd;
+/// And the pull: 9 as at a new ball, or 11h on the way up a ramp (pd:CODE:2176, 21d9).
+constexpr u8 kPullEased = 0xfb, kPullSteep = 0xfc;
+constexpr int kPull = 9, kPullUp = 0x11;
+
+/// Each line of a map's that changes the level, as a box round it.
+std::vector<std::array<int, 4>> levelLines(const Bytes& map, const Bytes& angles, u8 which) {
+  std::vector<std::array<int, 4>> boxes;
+  std::vector<u8> taken(map.size(), 0);
+  auto is = [&](std::size_t p) { return map[p] == surface::sensor && angles[p] == which; };
+  for (std::size_t from = 0; from < map.size(); ++from) {
+    if (!is(from) || taken[from]) continue;
+    std::vector<std::size_t> run{from};
+    taken[from] = 1;
+    std::array<int, 4> box{kWidth, kDreamsRows, 0, 0};
+    for (std::size_t k = 0; k < run.size(); ++k) {
+      const int x = static_cast<int>(run[k]) % kWidth, y = static_cast<int>(run[k]) / kWidth;
+      box = {std::min(box[0], x), std::min(box[1], y), std::max(box[2], x), std::max(box[3], y)};
+      for (int ny = y - 2; ny <= y + 2; ++ny)
+        for (int nx = x - 2; nx <= x + 2; ++nx) {
+          if (nx < 0 || ny < 0 || nx >= kWidth || ny >= kDreamsRows) continue;
+          const std::size_t p = static_cast<std::size_t>(ny) * kWidth + nx;
+          if (is(p) && !taken[p]) taken[p] = 1, run.push_back(p);
+        }
+    }
+    boxes.push_back(box);
+  }
+  return boxes;
+}
+
+/// From dots shut to the fill and places in the open: where the ball's middle can get to,
+/// widened by the ball, and so what is left solid (a mask of the engine's).
+Bytes solidAround(std::vector<u8>& open, const Bytes& map, const std::vector<std::pair<int, int>>& seeds) {
+  std::vector<std::pair<int, int>> queue;
+  auto visit = [&](int x, int y) {
+    if (x < 0 || y < 0 || x >= kWidth || y >= kDreamsRows) return;
+    const std::size_t p = static_cast<std::size_t>(y) * kWidth + x;
+    if (open[p] || stops(map[p])) return;
+    open[p] = 1;
+    queue.emplace_back(x, y);
+  };
+  for (const auto& [x, y] : seeds) visit(x, y);
+  while (!queue.empty()) {
+    const auto [x, y] = queue.back();
+    queue.pop_back();
+    visit(x - 1, y), visit(x + 1, y), visit(x, y - 1), visit(x, y + 1);
+  }
+  std::vector<u8> clear(static_cast<std::size_t>(kWidth) * kRows, 0);
+  for (int y = 0; y < kDreamsRows; ++y)
+    for (int x = 0; x < kWidth; ++x) {
+      if (open[static_cast<std::size_t>(y) * kWidth + x] != 1) continue;
+      for (int dy = -kRadius; dy <= kRadius; ++dy)
+        for (int dx = -kRadius; dx <= kRadius; ++dx) {
+          const int cx = x + dx, cy = y + kTop + dy;
+          if (dx * dx + dy * dy <= kRadius * kRadius && cx >= 0 && cy >= 0 && cx < kWidth && cy < kRows)
+            clear[static_cast<std::size_t>(cy) * kWidth + cx] = 1;
+        }
+    }
+    return clear;
+}
+
 void set(Bytes& mask, int x, int y) { mask[static_cast<std::size_t>(y) * kPitch + (x >> 3)] |= static_cast<u8>(0x80 >> (x & 7)); }
 
 /// A record of a list of boxes (zoneRec): the box alone is changed.
@@ -168,58 +260,71 @@ void box(Engine& e, u16 record, int x0, int y0, int x1, int y1) {
 
 }  // namespace
 
-DreamsSpike DreamsSpike::load(const std::filesystem::path& dir) {
+DreamsSpike DreamsSpike::load(const std::filesystem::path& dir, int table) {
+  const Layout& layout = layoutOf(table);
   Bytes angles;
-  const Bytes exe = need(dir / "PD.EXE"), art = need(dir / "TABLE2M.IGN"), map = readMap(need(dir / "TBLDETLO.IGN"), angles);
-  if (art.size() != static_cast<std::size_t>(kWidth) * kDreamsRows) throw DataError("TABLE2M.IGN is not a table's picture");
-  if (exe.size() < kHeader + kPaletteSegment + kIgnitionPalette + 125 * 3) throw DataError("PD.EXE is too short");
+  const std::string ext = layout.ext;
+  const Bytes exe = need(dir / "PD.EXE"), art = need(dir / ("TABLE2M." + ext)), map = readMap(need(dir / ("TBLDETLO." + ext)), angles);
+  if (art.size() != static_cast<std::size_t>(kWidth) * kDreamsRows) throw DataError("TABLE2M." + ext + " is not a table's picture");
+  if (exe.size() < kHeader + kPaletteSegment + layout.palette + static_cast<std::size_t>(layout.colours) * 3)
+    throw DataError("PD.EXE is too short");
 
   DreamsSpike s;
+  s.table_ = table;
   s.picture_.assign(static_cast<std::size_t>(kWidth) * kRows, 0);
   std::copy(art.begin(), art.end(), s.picture_.begin() + static_cast<std::ptrdiff_t>(kTop) * kWidth);
-  // As PD.EXE loads it (pd:CODE:2959): 125 colours, three black, and the first 64 twice more.
-  const u8* from = exe.data() + kHeader + kPaletteSegment + kIgnitionPalette;
-  std::copy_n(from, 125 * 3, s.palette_.begin());
+  // As PD.EXE loads it (pd:CODE:2959): the table's colours, black up to 128, and the first 64
+  // twice more.
+  const u8* from = exe.data() + kHeader + kPaletteSegment + layout.palette;
+  std::copy_n(from, layout.colours * 3, s.palette_.begin());
   std::copy_n(from, 64 * 3, s.palette_.begin() + 128 * 3);
   std::copy_n(from, 64 * 3, s.palette_.begin() + 192 * 3);
 
-  // Where the ball's middle can get to, from a place in the open and one in the plunger's lane.
   std::vector<u8> open(static_cast<std::size_t>(kWidth) * kDreamsRows, 0);
-  std::vector<std::pair<int, int>> queue;
-  auto visit = [&](int x, int y) {
-    if (x < 0 || y < 0 || x >= kWidth || y >= kDreamsRows) return;
-    const std::size_t p = static_cast<std::size_t>(y) * kWidth + x;
-    if (open[p] || stops(map[p])) return;
-    open[p] = 1;
-    queue.emplace_back(x, y);
-  };
   // Each inlane rail's two lines stop short of each other at its foot, where in Dreams the
   // flipper takes over (pd:CODE ball_collide tries the flippers' shapes before the map): shut,
   // or the inside of the rail counts as somewhere the ball can be.
-  for (const auto& [x0, y0, x1, y1] : {std::array{89, 445, 75, 466}, std::array{200, 445, 214, 466}})
+  for (const auto& [x0, y0, x1, y1] : layout.feet)
     for (int i = 0, n = 2 * std::max(std::abs(x1 - x0), std::abs(y1 - y0)); i <= n; ++i)
       for (int dx = 0; dx < 2; ++dx)
         open[static_cast<std::size_t>(y0 + (y1 - y0) * i / n) * kWidth + x0 + (x1 - x0) * i / n + dx] = kShut;
-  visit(145, 300);
-  visit(308, 400);
-  while (!queue.empty()) {
-    const auto [x, y] = queue.back();
-    queue.pop_back();
-    visit(x - 1, y), visit(x + 1, y), visit(x, y - 1), visit(x, y + 1);
-  }
+  std::vector<std::pair<int, int>> seeds;
+  for (const auto& [x, y] : layout.open) seeds.emplace_back(x, y);
+  std::vector<u8> clear = solidAround(open, map, seeds);
+  for (const auto& [x0, y0, x1, y1] : layout.thin)
+    for (int y = y0; y <= y1; ++y)
+      for (int dx = 0; dx < 2; ++dx) clear[static_cast<std::size_t>(y + kTop) * kWidth + x0 + dx] = 0;
 
-  // Open dots, widened by the ball: what is left is solid. (Below the map the drain is open.)
-  std::vector<u8> clear(static_cast<std::size_t>(kWidth) * kRows, 0);
-  for (int y = 0; y < kDreamsRows; ++y)
-    for (int x = 0; x < kWidth; ++x) {
-      if (open[static_cast<std::size_t>(y) * kWidth + x] != 1) continue;
-      for (int dy = -kRadius; dy <= kRadius; ++dy)
-        for (int dx = -kRadius; dx <= kRadius; ++dx) {
-          const int cx = x + dx, cy = y + kTop + dy;
-          if (dx * dx + dy * dy <= kRadius * kRadius && cx >= 0 && cy >= 0 && cx < kWidth && cy < kRows)
-            clear[static_cast<std::size_t>(cy) * kWidth + cx] = 1;
-        }
+  if (!layout.ramps.empty()) {
+    Bytes highAngles;
+    const Bytes high = readMap(need(dir / ("TBLDETHI." + ext)), highAngles);
+    // A ramp ends at the line that takes the ball down off it: the fill stops there.
+    std::vector<u8> ramp(open.size(), 0);
+    for (std::size_t i = 0; i < ramp.size(); ++i)
+      if (high[i] == surface::sensor && highAngles[i] == kGoDown) ramp[i] = kShut;
+    std::vector<std::pair<int, int>> inside;
+    for (const auto& [x, y] : layout.ramps) inside.emplace_back(x, y);
+    const std::vector<u8> on = solidAround(ramp, high, inside);
+    s.rampWalls_.assign(static_cast<std::size_t>(kPitch) * kRows, 0);
+    for (int y = 0; y < kRows; ++y)
+      for (int x = 0; x < kWidth; ++x)
+        if (!on[static_cast<std::size_t>(y) * kWidth + x]) set(s.rampWalls_, x, y);
+    for (const auto& b : levelLines(map, angles, kGoUp)) s.up_.push_back({b[0], b[1] + kTop - 2, b[2], b[3] + kTop + 2});
+    for (const auto& b : levelLines(high, highAngles, kGoDown)) s.down_.push_back({b[0], b[1] + kTop - 2, b[2], b[3] + kTop + 2});
+    const std::array<std::pair<const Bytes*, const Bytes*>, 2> maps{{{&map, &angles}, {&high, &highAngles}}};
+    for (std::size_t level = 0; level < 2; ++level) {
+      const auto& [codes, turns] = maps[level];
+      s.pull_[level].assign(codes->size(), 0);
+      for (std::size_t i = 0; i < codes->size(); ++i)
+        if ((*codes)[i] == surface::sensor && ((*turns)[i] == kPullEased || (*turns)[i] == kPullSteep))
+          s.pull_[level][i] = (*turns)[i] == kPullSteep ? kSteep : kEase;
     }
+    // The colours from 128 are what stands over a ball below (pd:CODE:469f).
+    s.cover_.assign(static_cast<std::size_t>(kPitch) * kRows, 0);
+    for (int y = 0; y < kRows; ++y)
+      for (int x = 0; x < kWidth; ++x)
+        if (s.picture_[static_cast<std::size_t>(y) * kWidth + x] >= 128) set(s.cover_, x, y);
+  }
 
   s.walls_.assign(static_cast<std::size_t>(kPitch) * kRows, 0);
   s.marks_ = s.slopes_ = s.walls_;
@@ -245,10 +350,10 @@ DreamsSpike DreamsSpike::load(const std::filesystem::path& dir) {
   // round end, and settles there. Dreams has none: its rail runs on into the flipper. A piece
   // of steel bridges it, falling all the way into the top of the flipper's round end.
   for (int side = 0; side < 2; ++side) {
-    const int way = side == 0 ? -1 : 1, top = kTop + kPivotY - 7;
+    const int way = side == 0 ? -1 : 1, top = kTop + layout.pivotY - 7;
     for (int i = 0; i <= 30; ++i)
       for (int down = 0; down < 3; ++down) {
-        const int x = kPivotX[side] + way * i, y = top - i * 2 / 7 + down;
+        const int x = layout.pivotX[side] + way * i, y = top - i * 2 / 7 + down;
         set(s.walls_, x, y);
         set(s.slopes_, x, y);
       }
@@ -263,21 +368,33 @@ DreamsSpike DreamsSpike::load(const std::filesystem::path& dir) {
     if (at + into.size() > kSoundSize) throw DataError("PD.EXE's sound lists are not where they should be");
     std::copy_n(sound + at, into.size(), into.begin());
   };
-  list(kJingleList, s.sounds_.jingles);
-  list(kEffectList, s.sounds_.effects);
-  list(kTuneList, s.sounds_.tunes);
-  s.sounds_.mainTune = sound[kMainTune];
-  s.music_ = need(dir / "LEVEL1.MOD");
+  const std::size_t n = static_cast<std::size_t>(table);
+  list(kJingleList + 2 * n, s.sounds_.jingles);
+  list(kEffectList + 2 * n, s.sounds_.effects);
+  list(kTuneList + 2 * n, s.sounds_.tunes);
+  s.sounds_.mainTune = sound[kMainTune + n];
+  s.sounds_.period = static_cast<u16>(sound[kEffectPeriod + 2 * n] | sound[kEffectPeriod + 2 * n + 1] << 8);
+  s.music_ = need(dir / ("LEVEL" + std::to_string(table + 1) + ".MOD"));
   s.title_ = need(dir / "PDTIT.VGA");
   if (s.title_.size() != static_cast<std::size_t>(kTitleWidth) * kTitleRows) throw DataError("PDTIT.VGA is not the tables' banners");
   if (exe.size() < kHeader + kPaletteSegment + kTitlePalette + 768) throw DataError("PD.EXE is too short");
   std::copy_n(exe.data() + kHeader + kPaletteSegment + kTitlePalette, kTitleColours * 3, s.titleColours_.begin());
-  s.events_.assign(map.size(), 0);
-  for (std::size_t i = 0; i < map.size(); ++i)
-    if (map[i] == surface::sensor && angles[i] < 0xf0) s.events_[i] = angles[i];  // (above: ramps)
+  auto numbered = [](const Bytes& codes, const Bytes& turns) {
+    Bytes out(codes.size(), 0);  // (the angles from f0 up are not lines' numbers but the ramps' and pull's)
+    for (std::size_t i = 0; i < codes.size(); ++i)
+      if (codes[i] == surface::sensor && turns[i] < 0xf0) out[i] = turns[i];
+    return out;
+  };
+  s.events_[0] = numbered(map, angles);
+  s.events_[1].assign(map.size(), 0);
+  if (!layout.ramps.empty()) {
+    Bytes highAngles;
+    const Bytes high = readMap(need(dir / ("TBLDETHI." + ext)), highAngles);
+    s.events_[1] = numbered(high, highAngles);
+  }
 
   const Bytes spr = need(dir / "FLIPPERS.SPR");
-  if (exe.size() < kFlipperPlaces + 2 * kFrames * 10) throw DataError("PD.EXE is too short");
+  if (exe.size() < layout.flipperPlaces + 2 * kFrames * 10) throw DataError("PD.EXE is too short");
   for (int side = 0; side < 2; ++side) {
     std::vector<TableScreen::Bat> frames;
     for (int f = side * kFrames; f < (side + 1) * kFrames; ++f) {
@@ -290,14 +407,27 @@ DreamsSpike DreamsSpike::load(const std::filesystem::path& dir) {
       bat.height = spr[from + 2];
       const std::size_t dots = static_cast<std::size_t>(bat.width) * bat.height;
       if (from + 4 + dots > spr.size()) throw DataError("FLIPPERS.SPR is too short");
-      bat.x = rd16le(exe, kFlipperPlaces + 10u * f);
-      bat.y = rd16le(exe, kFlipperPlaces + 10u * f + 4) + kTop;
+      bat.x = rd16le(exe, layout.flipperPlaces + 10u * f);
+      bat.y = rd16le(exe, layout.flipperPlaces + 10u * f + 4) + kTop;
       for (std::size_t i = 0; i < dots; ++i) bat.pixels.push_back(spr[from + 4 + i] & 0x7f);
       frames.push_back(std::move(bat));
     }
     s.bats_.push_back(std::move(frames));
   }
   return s;
+}
+
+void DreamsSpike::layRamps(Engine& e) const {
+  auto list = [&](u16 at, const std::vector<Box>& boxes, std::size_t room) {
+    if (boxes.size() > room) throw DataError("more changes of level than there is room for");
+    for (const Box& b : boxes) {
+      box(e, at, b.x0, b.y0, b.x1, b.y1);
+      at = static_cast<u16>(at + zoneRec::boxOnly);
+    }
+    e.nativeW(at) = kNone;
+  };
+  list(e.A(at::transitionsUp), up_, 5);  // (as many as Party Land's lists have)
+  list(e.A(at::transitionsDown), down_, 10);
 }
 
 void DreamsSpike::lay(Engine& e) const {
@@ -309,9 +439,9 @@ void DreamsSpike::lay(Engine& e) const {
   put(at::wallsGround, walls_);
   put(at::marksGround, marks_);
   put(at::slopesGround, slopes_);
-  put(at::wallsRamps, none);
+  put(at::wallsRamps, rampWalls_.empty() ? none : rampWalls_);
   put(at::marksRamps, none);
-  put(at::slopesRamps, none);
+  put(at::slopesRamps, rampWalls_.empty() ? none : rampWalls_);  // (steel)
   e.flattenSlopes();
   // nothing of Party Land's hides the ball
   // (where the two maps are before start-up moves them: cs:69cb)
@@ -321,21 +451,27 @@ void DreamsSpike::lay(Engine& e) const {
   };
   uncover(at::coverGround, 0x580);
   uncover(at::coverRamps, 0x480);
+  for (std::size_t i = 0; i < cover_.size(); ++i)
+    e.farB(e.S(at::coverGround), static_cast<u16>(0x580 + i)) = cover_[i];
 
-  // No ramps, and no places that set off Party Land's rules.
-  e.nativeW(e.A(at::transitionsUp)) = kNone;
-  e.nativeW(e.A(at::transitionsDown)) = kNone;
+  // Party Land's ramps made into these, and none of the places that set off its rules.
+  layRamps(e);
   for (u16 list : {at::rollTriggersGround, at::rollTriggersRamps, at::rollTriggersGroundTilted, at::rollTriggersRampsTilted,
                    at::hitTriggerList})
     e.nativeW(e.A(list)) = 0;
 
-  // Ignition's two bumpers and two slingshots, in the order of their tops.
+  // The bumpers and the two slingshots, in the order of their tops.
+  const Layout& layout = layoutOf(table_);
   const u16 bumpers = e.A(at::bumpers), kickers = e.A(at::kickers);
-  box(e, bumpers, 123 - 24, kTop + 133 - 24, 123 + 24, kTop + 133 + 24);
-  box(e, static_cast<u16>(bumpers + zoneRec::size), 182 - 24, kTop + 182 - 24, 182 + 24, kTop + 182 + 24);
-  e.nativeW(static_cast<u16>(bumpers + 2 * zoneRec::size)) = kNone;
-  box(e, kickers, 62 - 10, kTop + 359 - 10, 85 + 10, kTop + 416 + 10);
-  box(e, static_cast<u16>(kickers + zoneRec::size), 214 - 10, kTop + 359 - 10, 238 + 10, kTop + 416 + 10);
+  u16 next = bumpers;
+  for (const auto& [x, y] : layout.bumpers) {
+    box(e, next, x - 24, kTop + y - 24, x + 24, kTop + y + 24);
+    next = static_cast<u16>(next + zoneRec::size);
+  }
+  if (layout.bumpers.size() < 3) e.nativeW(next) = kNone;
+  box(e, kickers, layout.slings[0] - 10, kTop + layout.slingTop - 10, layout.slings[1] + 10, kTop + layout.slingBottom + 10);
+  box(e, static_cast<u16>(kickers + zoneRec::size), layout.slings[2] - 10, kTop + layout.slingTop - 10, layout.slings[3] + 10,
+      kTop + layout.slingBottom + 10);
 
   // Party Land's two lower flippers made into Ignition's: their places, what they turn about,
   // and the shape the ball meets at each step of the swing, which is the level picture turned.
@@ -344,11 +480,11 @@ void DreamsSpike::lay(Engine& e) const {
   for (int side = 0; side < 2; ++side) {
     const u16 record = static_cast<u16>(first + side * flipperRec::size);
     auto field = [&](u16 o) { return e.nativeW(static_cast<u16>(record + o)); };
-    const int left = side == 0 ? 80 : 152, top = kTop + kPivotY - 26;
+    const int left = layout.pivotX[side] - (side == 0 ? 9 : 48), top = kTop + layout.pivotY - 26;
     field(flipperRec::x) = static_cast<u16>(left);
     field(flipperRec::y) = static_cast<u16>(top);
-    field(flipperRec::originX) = static_cast<u16>(kPivotX[side]);
-    field(flipperRec::originY) = static_cast<u16>(kTop + kPivotY);
+    field(flipperRec::originX) = static_cast<u16>(layout.pivotX[side]);
+    field(flipperRec::originY) = static_cast<u16>(kTop + layout.pivotY);
 
     const TableScreen::Bat& level = bats_[static_cast<std::size_t>(side)][kLevel];
     const int bytes = field(flipperRec::width) * 2, rows = field(flipperRec::rows), steps = field(flipperRec::lastPicture) + 1;
@@ -362,10 +498,10 @@ void DreamsSpike::lay(Engine& e) const {
         for (int b = 0; b < bytes; ++b, ++to) {
           u8 byte = 0;
           for (int bit = 0; bit < 8; ++bit) {
-            const float u = way * static_cast<float>(left + b * 8 + bit - kPivotX[side]);
-            const float v = static_cast<float>(top + r - (kTop + kPivotY));
-            const int x = kPivotX[side] + static_cast<int>(std::lround(way * (u * c + v * sine))) - level.x;
-            const int y = kTop + kPivotY + static_cast<int>(std::lround(v * c - u * sine)) - level.y;
+            const float u = way * static_cast<float>(left + b * 8 + bit - layout.pivotX[side]);
+            const float v = static_cast<float>(top + r - (kTop + layout.pivotY));
+            const int x = layout.pivotX[side] + static_cast<int>(std::lround(way * (u * c + v * sine))) - level.x;
+            const int y = kTop + layout.pivotY + static_cast<int>(std::lround(v * c - u * sine)) - level.y;
             if (x >= 0 && y >= 0 && x < level.width && y < level.height && level.pixels[static_cast<std::size_t>(y) * level.width + x] != 0)
               byte |= static_cast<u8>(0x80 >> bit);
           }
@@ -406,7 +542,40 @@ void DreamsSpike::layGates(Engine& e) const {
       }
     doors->push_back(std::move(door));
   }
-  e.beforeProbe = [&e, doors] {
+  const auto crest = layoutOf(table_).crest;
+  // the lines that change the pull, followed along the ball's way
+  struct Pull {
+    Bytes lines[2];
+    int x = 0, y = 0;
+    bool steep = false, followed = false;
+  };
+  auto pull = std::make_shared<Pull>(Pull{{pull_[0], pull_[1]}});
+  e.beforeProbe = [&e, doors, crest, pull] {
+    if (e.B(at::ballHidden) == kSet) {
+      pull->steep = pull->followed = false;
+    } else if (!pull->lines[0].empty()) {
+      const Bytes& lines = pull->lines[e.B(at::layer) == layers::ramps ? 1 : 0];
+      const int cx = e.W(at::ballX).s() + 7, cy = e.W(at::ballY).s() + 7 - kTop;
+      const int fx = pull->followed ? pull->x : cx, fy = pull->followed ? pull->y : cy;
+      const int n = std::max({std::abs(cx - fx), std::abs(cy - fy), 1});
+      for (int i = 1; i <= n && n < 32; ++i) {  // (further is the ball put somewhere, not moving)
+        const int x = fx + (cx - fx) * i / n, y = fy + (cy - fy) * i / n;
+        for (int beside = 0; beside < 2; ++beside) {  // (so that no slanting line is slipped through)
+          if (x + beside < 0 || x + beside >= kWidth || y < 0 || y >= kDreamsRows) continue;
+          if (const u8 line = lines[static_cast<std::size_t>(y * kWidth + x + beside)]) pull->steep = line == kSteep;
+        }
+      }
+      pull->x = cx, pull->y = cy, pull->followed = true;
+      // the engine's own pull, and on a climb as much again as Dreams adds to its own
+      if (pull->steep)
+        e.W(at::ballVy) = static_cast<u16>(e.W(at::ballVy).s() + (e.W(at::gravityY).s() * (kPullUp - kPull) + kPull / 2) / kPull);
+    }
+    if (crest.right != 0 && e.B(at::layer) == layers::ramps) {
+      const int cx = e.W(at::ballX).s() + 7, cy = e.W(at::ballY).s() + 7 - kTop;
+      const i16 vx = e.W(at::ballVx).s();
+      if (cx >= crest.left && cx <= crest.right && cy <= crest.bottom && vx > -300 && vx < 300)
+        e.W(at::ballVx) = static_cast<u16>(static_cast<i16>(vx + 8));
+    }
     const float x = static_cast<float>(e.W(at::ballX).s() + 7), y = static_cast<float>(e.W(at::ballY).s() + 7);
     const u16 walls = e.S(at::wallsGround), slopes = e.S(at::slopesGround);
     for (Door& d : *doors) {
@@ -444,7 +613,7 @@ MenuBanner DreamsSpike::banner() const {
   for (int y = 0; y < kBannerRows; ++y)
     for (int x = 0; x < MenuBanner::kWidth; ++x)
       banner.dots[static_cast<std::size_t>(kAbove + y) * MenuBanner::kWidth + static_cast<std::size_t>(x)] =
-          title_[static_cast<std::size_t>(y) * kTitleWidth + static_cast<std::size_t>(x * kTitleWidth / MenuBanner::kWidth)];
+          title_[static_cast<std::size_t>(table_ * kBannerStep + y) * kTitleWidth + static_cast<std::size_t>(x * kTitleWidth / MenuBanner::kWidth)];
   return banner;
 }
 

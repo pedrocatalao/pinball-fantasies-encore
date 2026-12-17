@@ -142,50 +142,70 @@ TEST(dreams_one_way_lines_let_the_ball_by_one_way_only) {
   }
 }
 
-// Whole games of Ignition by a player who flips and pulls the plunger at random: the rules
+// Steel Wheel's rails between the inlanes and outlanes are narrower than the ball, and it must
+// not get through them.
+TEST(dreams_narrow_rails_are_solid) {
+  const char* dreams = std::getenv("ENCORE_DREAMS");
+  const auto prg = file::readAll(test::gameDir() / "TABLE1.PRG");
+  if (!dreams || !prg) return;
+  const DreamsSpike spike = DreamsSpike::load(dreams, 1);
+  PartyLand e(*prg);
+  spike.lay(e);
+  for (const auto& [from, to] : {std::pair{16, 27}, std::pair{269, 280}})
+    for (int y = 440; y <= 475; ++y) {
+      bool solid = false;
+      for (int x = from; x <= to; ++x)
+        solid = solid || (e.farB(e.S(at::wallsGround), static_cast<u16>(y * 40 + (x >> 3))) & (0x80 >> (x & 7))) != 0;
+      CHECK(solid);
+    }
+}
+
+// Whole games of each table by a player who flips and pulls the plunger at random: the rules
 // score, balls are lost and the next served, and the game comes to its end.
 TEST(dreams_games_score_and_come_to_an_end) {
   const char* dreams = std::getenv("ENCORE_DREAMS");
   const auto prg = file::readAll(test::gameDir() / "TABLE1.PRG");
   const auto module = file::readAll(test::gameDir() / "TABLE1.MOD");
   if (!dreams || !prg || !module) return;
-  const DreamsSpike spike = DreamsSpike::load(dreams);
-  int ended = 0;
-  long long best = 0;
-  for (unsigned seed = 1; seed <= 4; ++seed) {
-    TableGame::Setup setup;
-    setup.dreams = &spike;
-    setup.picture = false;
-    setup.seed = seed;
-    TableGame game(*prg, *module, 0, setup);
-    std::mt19937 rng(seed);
-    for (int i = 0; i < 120; ++i) game.frame(), game.noSound();
-    game.key(Key::F1, true);
-    game.frame();
-    game.key(Key::F1, false);
-    bool began = false;
-    for (int frame = 0; frame < 60 * 60 * 20; ++frame) {
-      if (frame % 90 == 0) game.key(Key::ArrowDown, true);
-      if (frame % 90 == 45) game.key(Key::ArrowDown, false);
-      if (rng() % 12 == 0) game.key(Key::ShiftLeft, rng() & 1);
-      if (rng() % 12 == 0) game.key(Key::ShiftRight, rng() & 1);
-      if (frame % 600 == 599) game.key(Key::Space, true);  // and nudges, now and then
-      if (frame % 600 == 2) game.key(Key::Space, false);
+  for (int table = 0; table < 2; ++table) {
+    const DreamsSpike spike = DreamsSpike::load(dreams, table);
+    int ended = 0;
+    long long best = 0;
+    for (unsigned seed = 1; seed <= 4; ++seed) {
+      TableGame::Setup setup;
+      setup.dreams = &spike;
+      setup.picture = false;
+      setup.seed = seed;
+      TableGame game(*prg, *module, 0, setup);
+      std::mt19937 rng(seed);
+      for (int i = 0; i < 120; ++i) game.frame(), game.noSound();
+      game.key(Key::F1, true);
       game.frame();
-      game.noSound();
-      began = began || !game.waiting();
-      // (over: back to waiting, or a score good enough to sign)
-      if (began && (game.waiting() || game.askingName() || !game.recording().games.empty())) {
-        ++ended;
-        break;
+      game.key(Key::F1, false);
+      bool began = false;
+      for (int frame = 0; frame < 60 * 60 * 20; ++frame) {
+        if (frame % 90 == 0) game.key(Key::ArrowDown, true);
+        if (frame % 90 == 45) game.key(Key::ArrowDown, false);
+        if (rng() % 12 == 0) game.key(Key::ShiftLeft, rng() & 1);
+        if (rng() % 12 == 0) game.key(Key::ShiftRight, rng() & 1);
+        if (frame % 600 == 599) game.key(Key::Space, true);  // and nudges, now and then
+        if (frame % 600 == 2) game.key(Key::Space, false);
+        game.frame();
+        game.noSound();
+        began = began || !game.waiting();
+        // (over: back to waiting, or a score good enough to sign)
+        if (began && (game.waiting() || game.askingName() || !game.recording().games.empty())) {
+          ++ended;
+          break;
+        }
       }
+      long long score = 0;
+      for (const u8 digit : game.score(0).digits) score = score * 10 + digit;
+      std::printf("  seed %u: score %lld, ball %d, failure '%s'\n", seed, score, game.ball(), game.failure().c_str());
+      CHECK(game.failure().empty());
+      best = std::max(best, score);
     }
-    long long score = 0;
-    for (const u8 digit : game.score(0).digits) score = score * 10 + digit;
-    std::printf("  seed %u: score %lld, ball %d, failure '%s'\n", seed, score, game.ball(), game.failure().c_str());
-    CHECK(game.failure().empty());
-    best = std::max(best, score);
+    CHECK_EQ(ended, 4);
+    CHECK(best > 0);
   }
-  CHECK_EQ(ended, 4);
-  CHECK(best > 0);
 }
