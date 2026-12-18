@@ -248,6 +248,37 @@ TEST(the_dot_boards_stand_beside_the_table_where_there_is_room) {
   }
   CHECK((board::groups(Bcd::of("12450000")) == std::vector<std::string>{"12", "450", "000"}));
   CHECK(board::brief(Bcd::of("0")) == "0" && board::brief(Bcd::of("12450000")) == "12M");
+  // a score of any length is one line, none of it cut off at the board's sides
+  for (const char* score : {"0", "950", "45000", "1234567", "12450000", "123456789", "999999999999"}) {
+    BoardGame game;
+    game.players = 1;
+    game.scores[0] = Bcd::of(score);
+    const Rgb on{255, 255, 255}, off{0, 0, 0};
+    const DotBoard b = numbersBoard(game, on, off);
+    int lit = 0, edge = 0;
+    for (int y = 0; y < b.height; ++y)
+      for (int x = 0; x < b.width; ++x)
+        if (b.dots[static_cast<std::size_t>(y * b.width + x)].r) {
+          ++lit;
+          edge += x == 0 || x == b.width - 1;
+        }
+    CHECK(lit > 0 && edge == 0);
+  }
+  CHECK(numbersBoard(BoardGame{1}, {1, 1, 1}, {0, 0, 0}).height == numbersBoard(BoardGame{1, 1, 1, 5, {Bcd::of("1234567")}}, {1, 1, 1}, {0, 0, 0}).height);
+  {
+    // the board is as tall whatever it says, and what it says is inside it
+    BoardGame plain{1, 1, 1, 5, {Bcd::of("1234567")}};
+    BoardGame full = plain;
+    full.toBeat = Bcd::of("999999999999");
+    full.bonusMultiplier = 10;
+    const Rgb on{255, 255, 255}, off{0, 0, 0};
+    const DotBoard p = numbersBoard(plain, on, off), f = numbersBoard(full, on, off);
+    const auto litDots = [](const DotBoard& d) { return std::count_if(d.dots.begin(), d.dots.end(), [](const Rgb& c) { return c.r != 0; }); };
+    CHECK(p.height == f.height && litDots(f) > litDots(p));
+    for (const DotBoard* b : {&p, &f})
+      for (int y = 0; y < b->height; ++y) CHECK(!b->dots[static_cast<std::size_t>(y * b->width)].r && !b->dots[static_cast<std::size_t>(y * b->width + b->width - 1)].r);
+    CHECK(board::textWidth("BONUS", 1) <= kNumbersWide && board::textWidth("X10", 2) <= kNumbersWide);
+  }
   CHECK(board::textWidth("000", 2) <= kNumbersWide && board::textWidth("PLAYER", 1) <= kNumbersWide);
 
   // the display's first dot: read from the bottom on the left, from the top on the right

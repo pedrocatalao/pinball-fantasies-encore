@@ -4,6 +4,7 @@
 // here is one dot.
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -21,6 +22,8 @@ struct BoardGame {
   int ball = 1;    ///< from 1
   int balls = 5;
   std::array<Bcd, kMaxPlayers> scores{};
+  std::optional<Bcd> toBeat;  ///< the lowest of the table's best scores above the player's; none once all are passed
+  int bonusMultiplier = 1;
 };
 
 struct DotBoard {
@@ -59,9 +62,31 @@ inline std::array<u8, 7> glyph(char c) {
     case 'O': return {0x0e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e};
     case 'P': return {0x1e, 0x11, 0x11, 0x1e, 0x10, 0x10, 0x10};
     case 'R': return {0x1e, 0x11, 0x11, 0x1e, 0x14, 0x12, 0x11};
+    case 'N': return {0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11};
+    case 'T': return {0x1f, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04};
+    case 'U': return {0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e};
+    case 'X': return {0x11, 0x11, 0x0a, 0x04, 0x0a, 0x11, 0x11};
     case 'S': return {0x0f, 0x10, 0x10, 0x0e, 0x01, 0x01, 0x1e};
     case 'Y': return {0x11, 0x11, 0x0a, 0x04, 0x04, 0x04, 0x04};
     case '>': return {0x08, 0x04, 0x02, 0x01, 0x02, 0x04, 0x08};
+    default: return {};
+  }
+}
+
+/// Digits three dots by five, a row to a byte, the left dot the highest of the three bits: for
+/// the scores too long for the board in the full ones.
+inline std::array<u8, 5> narrowDigit(char c) {
+  switch (c) {
+    case '0': return {7, 5, 5, 5, 7};
+    case '1': return {2, 6, 2, 2, 7};
+    case '2': return {7, 1, 7, 4, 7};
+    case '3': return {7, 1, 7, 1, 7};
+    case '4': return {5, 5, 7, 1, 1};
+    case '5': return {7, 4, 7, 1, 7};
+    case '6': return {7, 4, 7, 5, 7};
+    case '7': return {7, 1, 1, 1, 1};
+    case '8': return {7, 5, 7, 5, 7};
+    case '9': return {7, 5, 7, 1, 7};
     default: return {};
   }
 }
@@ -100,6 +125,42 @@ inline void write(DotBoard& b, int x, int y, std::string_view s, int size, Rgb c
   }
 }
 
+inline int narrowWidth(std::string_view s) { return s.empty() ? 0 : static_cast<int>(s.size()) * 4 - 1; }
+
+inline void writeNarrow(DotBoard& b, int x, int y, std::string_view s, Rgb colour) {
+  for (std::size_t n = 0; n < s.size(); ++n) {
+    const auto rows = narrowDigit(s[n]);
+    for (int r = 0; r < 5; ++r)
+      for (int i = 0; i < 3; ++i) {
+        const int px = x + static_cast<int>(n) * 4 + i, py = y + r;
+        if ((rows[static_cast<std::size_t>(r)] & (4 >> i)) && px >= 0 && px < b.width && py >= 0 && py < b.height)
+          b.dots[static_cast<std::size_t>(py * b.width + px)] = colour;
+      }
+  }
+}
+
+/// A score on one line at the largest size the board's width allows: the full digits twice
+/// over, once, or the narrow ones (and past ten digits, those on two lines). `at` is the top
+/// of `height` rows to centre it in; `maxSize` 1 keeps it from the double digits.
+inline void writeScore(DotBoard& b, int at, int height, const Bcd& score, Rgb colour, int maxSize = 2) {
+  const std::size_t first = std::min(score.leadingZeros(), Bcd::kDigits - 1);
+  std::string digits;
+  for (std::size_t i = first; i < Bcd::kDigits; ++i) digits += static_cast<char>('0' + score.digits[i]);
+  for (int size = maxSize; size >= 1; --size)
+    if (textWidth(digits, size) <= b.width) {
+      write(b, (b.width - textWidth(digits, size)) / 2, at + (height - 7 * size) / 2, digits, size, colour);
+      return;
+    }
+  if (narrowWidth(digits) <= b.width) {
+    writeNarrow(b, (b.width - narrowWidth(digits)) / 2, at + (height - 5) / 2, digits, colour);
+    return;
+  }
+  const std::string high = digits.substr(0, digits.size() / 2), low = digits.substr(digits.size() / 2);
+  const int top = at + (height - 12) / 2;
+  writeNarrow(b, (b.width - narrowWidth(high)) / 2, top, high, colour);
+  writeNarrow(b, (b.width - narrowWidth(low)) / 2, top + 7, low, colour);
+}
+
 }  // namespace board
 
 /// `display`: the dots of the table's display as they are now, 160 by 16, rows from the top.
@@ -121,14 +182,13 @@ inline DotBoard turnedBoard(const std::vector<Rgb>& display, bool left, Rgb unli
   return b;
 }
 
-/// The score in thousands one under another, the ball, and with more players than one whose
+/// The score on one line, the best score still to pass, the bonus multiplier, the ball, and with more players than one whose
 /// turn it is and what the others have. Its height depends only on how many play.
 inline DotBoard numbersBoard(const BoardGame& game, Rgb lit, Rgb unlit) {
   constexpr int kSmall = 7, kBig = 14, kLine = 2, kBlock = 6;
-  // (room for three groups of digits; a fourth, past a billion, closes up what is below)
-  constexpr int kScore = 3 * kBig + 2 * kLine;
+  constexpr int kScore = kBig;  // (one line: its digits smaller the longer the score)
   const int players = std::clamp(game.players, 0, BoardGame::kMaxPlayers);
-  int rows = 1 + kSmall + kLine * 2 + kScore + kBlock + kSmall + kLine + kBig + kLine + kSmall + 1;
+  int rows = 1 + kSmall + kLine * 2 + kScore + kBlock + (kSmall + kLine + kSmall + kBlock) + (kSmall + kLine + kBig + kBlock) + kSmall + kLine + kBig + kLine + kSmall + 1;
   if (players > 1) rows += kBlock + kSmall + kLine + kBig + kBlock + (players - 1) * (kSmall + kLine) - kLine;
   DotBoard b;
   b.width = kNumbersWide;
@@ -143,14 +203,17 @@ inline DotBoard numbersBoard(const BoardGame& game, Rgb lit, Rgb unlit) {
   int y = 1;
   centred(y, "SCORE", 1);
   y += kSmall + kLine * 2;
-  const std::vector<std::string> score = board::groups(game.scores[static_cast<std::size_t>(player - 1)]);
-  const int right = (b.width + board::textWidth("000", 2)) / 2;  // (lined up on the right)
-  int at = y;
-  for (const std::string& group : score) {
-    board::write(b, right - board::textWidth(group, 2), at, group, 2, lit);
-    at += kBig + kLine;
-  }
-  y += std::max(kScore, at - y - kLine) + kBlock;
+  board::writeScore(b, y, kScore, game.scores[static_cast<std::size_t>(player - 1)], lit);
+  y += kScore + kBlock;
+  // (the best score still to pass, or, once all are, that it is the top)
+  centred(y, game.toBeat ? "BEAT" : "TOP", 1);
+  y += kSmall + kLine;
+  if (game.toBeat) board::writeScore(b, y, kSmall, *game.toBeat, lit, 1);
+  y += kSmall + kBlock;
+  centred(y, "BONUS", 1);
+  y += kSmall + kLine;
+  centred(y, "X" + std::to_string(std::clamp(game.bonusMultiplier, 1, 99)), 2);
+  y += kBig + kBlock;
   centred(y, "BALL", 1);
   y += kSmall + kLine;
   centred(y, std::to_string(std::clamp(game.ball, 1, std::max(game.balls, 1))), 2);
