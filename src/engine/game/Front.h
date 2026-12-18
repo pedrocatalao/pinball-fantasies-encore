@@ -175,13 +175,13 @@ class Front {
   void moveCursor(int by);
   void setCursor(int table) {
     if (table >= 0 && table < kIgnition) selected_ = table;
-    if (table >= kIgnition && table < kIgnition + 2) dreamsSelected_ = table - kIgnition;
+    if (table >= kIgnition && table < kIgnition + 4) dreamsSelected_ = table - kIgnition;
   }
   /// The panel's instructions name a controller's buttons, or (as the program has them) keys.
   void setPadText(PadStyle style);
   int cursorTable() const { return selected_; }
 
-  static constexpr int kIgnition = 4;  ///< Pinball Dreams' first table, after the four; Steel Wheel is next
+  static constexpr int kIgnition = 4;  ///< Pinball Dreams' first table, after the four; Steel Wheel and Beat Box follow
 
   struct Action {
     enum class Kind { None, OpenTable, SaveOptions, Quit } kind = Kind::None;
@@ -328,11 +328,11 @@ class Front {
   MusicDriver music_;
   Options options_, saved_;
   int returningFrom_;
-  std::vector<MenuBanner> dreams_;  ///< Pinball Dreams' tables' banners, upper then lower
+  std::vector<MenuBanner> dreams_;  ///< Pinball Dreams' tables' banners, two to a page
   std::array<std::array<u8, 48>, 2> bannerColours_{};  ///< each of those banners' sixteen, and its dots in them
   int dreamsSelected_ = 0;  ///< which of Dreams' tables the cursor is on
   std::array<Bytes, 2> bannerDots_;
-  void reduceBanner(std::size_t which);
+  void reduceBanner(std::size_t which, std::size_t table);  ///< banner `table`, as the page's upper (0) or lower (1)
   void bannerRow(std::size_t which, int row);  ///< a row of one of Dreams' banners, upper or lower
   std::array<std::vector<u8>, 4> planes_;
   std::array<u8, 4> latch_{};

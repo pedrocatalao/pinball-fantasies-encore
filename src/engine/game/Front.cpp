@@ -1155,8 +1155,8 @@ Front::Task Front::optionsMenu() {
   }
 }
 
-void Front::reduceBanner(std::size_t which) {
-  const MenuBanner& art = dreams_[which];
+void Front::reduceBanner(std::size_t which, std::size_t table) {
+  const MenuBanner& art = dreams_[table];
   std::array<u8, 48>& colours = bannerColours_[which];
   Bytes& dots = bannerDots_[which];
   // The panel is drawn with the upper banner's colours: those it uses stay as it has them (as
@@ -1223,51 +1223,67 @@ void Front::bannerRow(std::size_t which, int row) {
   (which ? bannerBottom_ : bannerTop_)[static_cast<std::size_t>(row) % 96] = true;
 }
 Front::Task Front::dreamsPage() {
-  // The banners give way to Dreams', drawn in the same way, and the panel names them.
+  // The banners give way to Dreams', drawn in the same way, and the panel names them. A page
+  // holds two; space (or the cursor going on) turns to the next.
   auto panel = [this](u16 words) {
     scrollerText_ = words;
     scrollerShowsText_ = false;
     scrollerCount_ = 1;
   };
   co_await rubOutBanners();
-  const std::size_t banners = std::min<std::size_t>(dreams_.size(), 2);
-  for (std::size_t n = 0; n < banners; ++n) reduceBanner(n);  // (the panel's picture is unpacked by now)
-  setDac(palette::top, bannerColours_[0].data(), 0x30);
-  setDac(palette::bottom, bannerColours_[banners - 1].data(), 0x30);
-  level_ = 1.0f;
-  splitPalette_ = true;
-  // (what the screen fades from, if a table is chosen)
-  std::copy(bannerColours_[0].begin(), bannerColours_[0].end(), &ds(var::leavePaletteTop));
-  std::copy(bannerColours_[banners - 1].begin(), bannerColours_[banners - 1].end(), &ds(var::leavePalette));
-  showing_ = Showing::Page;  // (the tall screen: the card as it is, not the four banners)
-  panel(kDreamsPanel);
-  for (u16 at = var::warpTable;;) {
-    const u8 row = ds(at);
-    if (row != kWarpEnd) {
-      if (row < MenuBanner::kRows)
-        for (std::size_t n = 0; n < banners; ++n) bannerRow(n, row);
-      ++at;
-      continue;
-    }
-    if (ds(++at) == kWarpEnd) break;
-    co_await nextFrame();
-  }
   wantOptions_ = false;
   launch_ = -1;
-  onDreams_ = true;
   for (;;) {
-    co_await nextFrame();
-    const u8 k = takeKey();
-    if (k == scan::escape || k == scan::left || k == scan::right) break;
-    if (k == scan::f1 || (k == scan::f1 + 1 && banners > 1) || k == scan::enter) {
-      if (k != scan::enter) dreamsSelected_ = k == scan::f1 + 1 ? 1 : 0;
-      launch_ = kIgnition + dreamsSelected_;
-      break;
+    const std::size_t first = static_cast<std::size_t>(dreamsSelected_ / 2) * 2;
+    const std::size_t banners = std::min<std::size_t>(dreams_.size() - first, 2);
+    for (std::size_t n = 0; n < banners; ++n) reduceBanner(n, first + n);  // (the panel's picture is unpacked by now)
+    setDac(palette::top, bannerColours_[0].data(), 0x30);
+    setDac(palette::bottom, bannerColours_[banners - 1].data(), 0x30);
+    level_ = 1.0f;
+    splitPalette_ = true;
+    // (what the screen fades from, if a table is chosen)
+    std::copy(bannerColours_[0].begin(), bannerColours_[0].end(), &ds(var::leavePaletteTop));
+    std::copy(bannerColours_[banners - 1].begin(), bannerColours_[banners - 1].end(), &ds(var::leavePalette));
+    showing_ = Showing::Page;  // (the tall screen: the card as it is, not the four banners)
+    panel(kDreamsPanel);
+    for (u16 at = var::warpTable;;) {
+      const u8 row = ds(at);
+      if (row != kWarpEnd) {
+        if (row < MenuBanner::kRows)
+          for (std::size_t n = 0; n < banners; ++n) bannerRow(n, row);
+        ++at;
+        continue;
+      }
+      if (ds(++at) == kWarpEnd) break;
+      co_await nextFrame();
     }
-    if (k == scan::f5) {
-      wantOptions_ = true;
-      break;
+    onDreams_ = true;
+    bool turn = false;
+    for (;;) {
+      co_await nextFrame();
+      const u8 k = takeKey();
+      if (static_cast<std::size_t>(dreamsSelected_ / 2) * 2 != first) {  // the cursor has gone on to the other page
+        turn = true;
+        break;
+      }
+      if (k == scan::escape || k == scan::left || k == scan::right) break;
+      if (k == scan::space && dreams_.size() > 2) {
+        dreamsSelected_ = static_cast<int>((first + 2) % dreams_.size());
+        turn = true;
+        break;
+      }
+      if (k == scan::f1 || (k == scan::f1 + 1 && banners > 1) || k == scan::enter) {
+        if (k != scan::enter) dreamsSelected_ = static_cast<int>(first) + (k == scan::f1 + 1 ? 1 : 0);
+        launch_ = kIgnition + dreamsSelected_;
+        break;
+      }
+      if (k == scan::f5) {
+        wantOptions_ = true;
+        break;
+      }
     }
+    if (!turn) break;
+    co_await rubOutBanners();
   }
   // (a table chosen: the page stands while the screen fades, and the frame stays where it is)
   if (launch_ < 0) {
@@ -1463,7 +1479,7 @@ Front::View Front::view() const {
 }
 
 void Front::moveCursor(int by) {
-  const int theirs = static_cast<int>(std::min<std::size_t>(dreams_.size(), 2));
+  const int theirs = static_cast<int>(dreams_.size());
   if (onDreams_) {
     if (dreamsSelected_ + by >= 0 && dreamsSelected_ + by < theirs) {
       dreamsSelected_ += by;
@@ -1491,7 +1507,7 @@ void Front::drawCursor(u8* frame, HdFrame* hd) const {
   constexpr int kLeft = 160, kAcross = 440, kDown = 95 * 2, kThick = 4;
   int top = 0;
   if (onDreams_) {
-    top = (dreamsSelected_ ? 135 : 10) * 2;    // the upper banner's place, or the lower's
+    top = (dreamsSelected_ % 2 ? 135 : 10) * 2;    // the upper banner's place, or the lower's
     if (tall()) top += 120 * 2;                // (the tall screen shows the card in its middle)
   } else if (tall()) {
     static constexpr int kBanner[4] = {12, 132, 252, 372};

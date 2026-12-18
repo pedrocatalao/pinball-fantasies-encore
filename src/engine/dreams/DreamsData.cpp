@@ -77,11 +77,12 @@ struct Layout {
 };
 
 const Layout& layoutOf(int table) {
-  static const Layout layouts[2] = {
+  static const Layout layouts[3] = {
       {"IGN", 0x1ea8, 125, 0x1265c, {89, 200}, 460, false},
       {"STW", 0x20d6, 110, 0x126c0, {92, 204}, 471, true},
+      {"BBX", 0x22aa, 115, 0x126c0, {91, 203}, 470, true},  // (the pivots measured against the picture)
   };
-  if (table < 0 || table > 1) throw DataError("that Dreams table is not ported");
+  if (table < 0 || table > 2) throw DataError("that Dreams table is not ported");
   return layouts[table];
 }
 

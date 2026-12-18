@@ -103,12 +103,16 @@ void PdPhysics::load(ByteView segment, ByteView lower, ByteView upper) {
 }
 
 void PdPhysics::setup(int table) {
-  const bool ignition = table == 0;
-  w(0x7cca, ignition ? 0x7ccc : 0x7d30);  // the flippers' pictures' places
-  w(kMirror, ignition ? 0x121 : 0x129);
-  w(0x9c24, ignition ? 0x4c : 0x4f);  // and how far down the table they are
+  // pd:07a9, pd:0901 and pd:0a59: the flippers' pictures' places, the mirror, how far down the
+  // table they are, and the list of shape heights
+  static constexpr struct { u16 pictures, mirror, down, heights; } kTables[3] = {
+      {0x7ccc, 0x121, 0x4c, 0x80bf}, {0x7d30, 0x129, 0x4f, 0x80e1}, {0x7d30, 0x127, 0x4e, 0x80e1}};
+  const auto& t = kTables[table];
+  w(0x7cca, t.pictures);
+  w(kMirror, t.mirror);
+  w(0x9c24, t.down);
   // pd:0cfd: each shape's place, from the table's list of heights
-  u16 heights = ignition ? 0x80bf : 0x80e1;
+  u16 heights = t.heights;
   for (u16 shape = w(0x80af); w(shape) != 0; shape = static_cast<u16>(shape + w(shape)), heights = static_cast<u16>(heights + 2)) {
     w(static_cast<u16>(shape + 2), w(0x9c24));
     w(static_cast<u16>(shape + 4), w(heights));

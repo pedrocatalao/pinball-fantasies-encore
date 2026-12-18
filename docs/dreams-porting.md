@@ -57,14 +57,16 @@ The set-up routines (`pd:07a9` onwards) write the same 55 words for each table, 
 two of them gives the numbers: the palette's place (the word at `91bf`), its colours past 64
 (`8e96`), and the flippers' places (`7cca`, an address in the data segment).
 
-| | Ignition | Steel Wheel |
-|---|---|---|
-| palette, in segment `070c` | `1ea8`, 125 colours | `20d6`, 110 |
-| flippers' places, in the file | `1265c` | `126c0` |
-| flippers turn about | 89 and 200, 460 | 92 and 204, 471 |
-| ramps | none | two |
+| | Ignition | Steel Wheel | Beat Box |
+|---|---|---|---|
+| palette, in segment `070c` | `1ea8`, 125 colours | `20d6`, 110 | `22aa`, 115 |
+| flippers' places, in the file | `1265c` | `126c0` | `126c0` |
+| flippers turn about | 89 and 200, 460 | 92 and 204, 471 | 91 and 203, 470 (judged from the picture) |
+| ramps | none | two | yes |
+| mirror, flippers' depth (`9c22`, `9c24`) | `121`, `4c` | `129`, `4f` | `127`, `4e` |
+| shape heights | `80bf` | `80e1` | `80e1` |
 
-`--dreams <dir> --dreams-table 2` goes straight to Steel Wheel.
+`--dreams <dir> --dreams-table 2` goes straight to Steel Wheel, `3` to Beat Box.
 
 **Ramps** need nothing: the ball goes up and down by the maps' own lines. Picture colours from
 128 stand over a ball below (`cover_`).
@@ -128,3 +130,15 @@ flippers: read the program's start-up for what runs once.
 
 The one-off harnesses used for traces and screenshots of the matrix were temporary and are not
 kept. If the second table needs them again, they belong in `tools/`.
+
+## Beat Box (table 2 in PD.EXE; 3 on the command line)
+
+What it needed beyond the table of numbers above:
+
+- its set-up list (`pd:0a59`) has 56 words, one more than the others: `89a8`, a fourth jackpot
+  text. Tables 2 and 3 update it (`pd:39b1`, `test byte [9bdf],2`); `PdRules::updateTexts` does.
+- the menu's page holds two banners, so the third table made a second page (space, or the cursor
+  going on).
+- the referee: 3 seeds of 3000 frames showed the missing text at once (`75ae` to `75b5`).
+- the flippers' pivots are not read from PD.EXE; they were set to where the lane guides end in the
+  picture. Check them in play.

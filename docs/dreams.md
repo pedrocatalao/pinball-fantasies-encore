@@ -1,6 +1,6 @@
 # Pinball Dreams on this engine
 
-Pinball Dreams' tables, as far as they have got: Ignition and Steel Wheel, on a page of their own
+Pinball Dreams' tables, as far as they have got: Ignition, Steel Wheel and Beat Box, on a page of their own
 in the menu. The
 game files are the player's own (1993 DOS release, `PD.EXE` and its data); none are here.
 For porting another table, see `dreams-porting.md`.
@@ -81,12 +81,14 @@ put right as PD.EXE does it; a locked ball brings a new one to the plunger and c
 place of the next to drain; a held bonus is counted twice; an extra ball is played.
 
 With Pinball Dreams' folder (`DREAMS`) beside `FANTASY`, the menu has a page of its own for
-it, reached from the banners with the left and right arrows: two banners as the four tables have,
-Pinball Dreams' own, from `PDTIT.VGA`, the screen its tables are chosen on. F1 or F2 plays one, or
-enter or a controller's button the one the cursor is on. Best scores are kept in `TABLE5.HI`
-(Ignition) and `TABLE6.HI` (Steel Wheel). No recording of either is kept or sent.
+it, reached from the banners with the left and right arrows: two banners to a page as the four tables
+have, Pinball Dreams' own, from `PDTIT.VGA`, the screen its tables are chosen on. A third table
+makes a second page: space turns to it, and a controller's cursor goes on to it past the second
+banner. F1 or F2 plays one of the page's, or enter or a controller's button the one the cursor is
+on. Best scores are kept in `TABLE5.HI` (Ignition), `TABLE6.HI` (Steel Wheel) and `TABLE7.HI`
+(Beat Box). No recording of any is kept or sent.
 
-Steel Wheel has two ramps: the ball goes up and comes down where the maps' sensor lines say, and
+Steel Wheel and Beat Box have ramps: the ball goes up and comes down where the maps' sensor lines say, and
 is hidden under them on the way past below.
 
 Two places where the rules are not PD.EXE's:
@@ -143,7 +145,7 @@ sound has not been compared with the original running, nor has the matrix.
 
 ## The referee
 
-    encore-oracle-dreams <PinballDreams dir> [seeds] [frames] [table: 1 or 2]
+    encore-oracle-dreams <PinballDreams dir> [seeds] [frames] [table: 1 to 3]
 
 PD.EXE's frame of play (`pd:1476`) and ours are given the same ball, and the two data segments
 must then be the same byte for byte (but where the program keeps a segment's address). The

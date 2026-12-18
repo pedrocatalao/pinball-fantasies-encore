@@ -354,14 +354,14 @@ bool App::init() {
   if (dreamsDir && (options_.dreams || file::findCaseInsensitive(*dreamsDir, "PD.EXE"))) {
     try {
       std::vector<encore::DreamsData> tables;
-      for (int table = 0; table < 2; ++table) tables.push_back(encore::DreamsData::load(*dreamsDir, table));
+      for (int table = 0; table < 3; ++table) tables.push_back(encore::DreamsData::load(*dreamsDir, table));
       dreams_ = std::move(tables);
     } catch (const std::exception& e) {
       log::error(std::string("Pinball Dreams is left out: ") + e.what());
     }
   }
   if (options_.dreams && !dreams_.empty()) {
-    openTable(encore::Front::kIgnition + std::clamp(options_.dreamsTable, 0, 1));
+    openTable(encore::Front::kIgnition + std::clamp(options_.dreamsTable, 0, 2));
   } else if (!options_.replays.empty() && openReplay(options_.replays[0])) {
     nextReplay_ = 1;
   } else if (options_.table >= 1 && options_.table <= 4) {

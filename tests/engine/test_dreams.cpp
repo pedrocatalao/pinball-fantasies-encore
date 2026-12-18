@@ -22,7 +22,7 @@ TEST(dreams_plunger_sends_the_ball_into_play) {
   const auto prg = file::readAll(test::gameDir() / "TABLE1.PRG");
   const auto module = file::readAll(test::gameDir() / "TABLE1.MOD");
   if (!dreams || !prg || !module) return;
-  for (int table = 0; table < 2; ++table) {
+  for (int table = 0; table < 3; ++table) {
     const DreamsData data = DreamsData::load(dreams, table);
     TableGame::Setup setup;
     setup.dreams = &data;
@@ -61,7 +61,7 @@ TEST(dreams_games_score_and_come_to_an_end) {
   const auto prg = file::readAll(test::gameDir() / "TABLE1.PRG");
   const auto module = file::readAll(test::gameDir() / "TABLE1.MOD");
   if (!dreams || !prg || !module) return;
-  for (int table = 0; table < 2; ++table) {
+  for (int table = 0; table < 3; ++table) {
     const DreamsData data = DreamsData::load(dreams, table);
     int ended = 0;
     long long best = 0;

@@ -38,7 +38,7 @@ struct AppOptions {
   /// A developer's trial: Pinball Dreams' Ignition laid over the first table, read from this
   /// folder rather than one beside the game's own, and opened at once (engine/dreams).
   std::optional<std::filesystem::path> dreams;
-  /// Which Dreams table --dreams goes straight to: 0 Ignition, 1 Steel Wheel.
+  /// Which Dreams table --dreams goes straight to: 0 Ignition, 1 Steel Wheel, 2 Beat Box.
   int dreamsTable = 0;
   int table = 0;           ///< open a table directly (1..4), or 0 to start with the intro
   bool fullscreen = false;
