@@ -16,6 +16,23 @@
 
 using namespace encore;
 
+// Where a flipper turns about comes from PD.EXE's pictures of it (it has no axis of its own).
+// Ignition's and Steel Wheel's were checked in play; Beat Box, Steel Wheel and Nightmare share the
+// same pictures at the same places.
+TEST(dreams_flippers_turn_about_where_their_pictures_say) {
+  const char* dreams = std::getenv("ENCORE_DREAMS");
+  if (!dreams) return;
+  for (int table = 0; table < 4; ++table) {
+    const DreamsData data = DreamsData::load(dreams, table);
+    const auto left = data.flipperAxis(0), right = data.flipperAxis(1);
+    std::printf("  table %d: left %d,%d right %d,%d\n", table + 1, left[0], left[1], right[0], right[1]);
+    CHECK_EQ(left[0], table == 0 ? 89 : 92);
+    CHECK_EQ(right[0], table == 0 ? 200 : 204);
+    CHECK_EQ(left[1], table == 0 ? 460 : 471);
+    CHECK_EQ(right[1], table == 0 ? 460 : 471);
+  }
+}
+
 // A ball served and sent off with the plunger gets out of its lane and up the table.
 TEST(dreams_plunger_sends_the_ball_into_play) {
   const char* dreams = std::getenv("ENCORE_DREAMS");

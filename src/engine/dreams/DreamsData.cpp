@@ -72,16 +72,15 @@ struct Layout {
   std::size_t palette;        ///< in the palettes' segment (the word at 91bf its set-up writes)
   int colours;                ///< 64 and the word at 8e96
   std::size_t flipperPlaces;  ///< in the file: the places of the flippers' pictures (the word at 7cca)
-  int pivotX[2], pivotY;      ///< what each turns about (the middle of the round end of the level picture)
   bool ramps;                 ///< whether it has a second level
 };
 
 const Layout& layoutOf(int table) {
   static const Layout layouts[4] = {
-      {"IGN", 0x1ea8, 125, 0x1265c, {89, 200}, 460, false},
-      {"STW", 0x20d6, 110, 0x126c0, {92, 204}, 471, true},
-      {"BBX", 0x22aa, 115, 0x126c0, {91, 203}, 470, true},  // (the pivots measured against the picture)
-      {"NTM", 0x249c, 126, 0x126c0, {92, 204}, 471, true},  // (Steel Wheel's pivots, to be judged in play)
+      {"IGN", 0x1ea8, 125, 0x1265c, false},
+      {"STW", 0x20d6, 110, 0x126c0, true},
+      {"BBX", 0x22aa, 115, 0x126c0, true},
+      {"NTM", 0x249c, 126, 0x126c0, true},
   };
   if (table < 0 || table > 3) throw DataError("that Dreams table is not ported");
   return layouts[table];
@@ -91,6 +90,42 @@ Bytes need(const std::filesystem::path& path) {
   auto bytes = file::readAll(path);
   if (!bytes) throw DataError("cannot read " + path.string());
   return std::move(*bytes);
+}
+
+/// Where a flipper turns about. PD.EXE draws it as five pictures, each its level one turned; so
+/// the pictures are one shape and one point stands still between any two of them. That point is
+/// found from where the lit dots lie (their middle, and the way their length runs) in the
+/// picture at rest and in the one raised.
+struct Axis { int x, y; };
+Axis axisBetween(const TableScreen::Bat& rest, const TableScreen::Bat& raised) {
+  struct Lie { double x, y, angle; };
+  const auto lie = [](const TableScreen::Bat& bat) {
+    double sx = 0, sy = 0;
+    long n = 0;
+    for (int y = 0; y < bat.height; ++y)
+      for (int x = 0; x < bat.width; ++x)
+        if (bat.pixels[static_cast<std::size_t>(y) * static_cast<std::size_t>(bat.width) + static_cast<std::size_t>(x)])
+          sx += bat.x + x, sy += bat.y + y, ++n;
+    if (n == 0) throw DataError("a flipper's picture has nothing in it");
+    const double mx = sx / static_cast<double>(n), my = sy / static_cast<double>(n);
+    double xx = 0, yy = 0, xy = 0;
+    for (int y = 0; y < bat.height; ++y)
+      for (int x = 0; x < bat.width; ++x)
+        if (bat.pixels[static_cast<std::size_t>(y) * static_cast<std::size_t>(bat.width) + static_cast<std::size_t>(x)]) {
+          const double dx = bat.x + x - mx, dy = bat.y + y - my;
+          xx += dx * dx, yy += dy * dy, xy += dx * dy;
+        }
+    return Lie{mx, my, 0.5 * std::atan2(2 * xy, xx - yy)};
+  };
+  const Lie a = lie(rest), b = lie(raised);
+  double turn = b.angle - a.angle;
+  while (turn > 1.57079633) turn -= 3.14159265;
+  while (turn < -1.57079633) turn += 3.14159265;
+  if (std::abs(turn) < 0.17453293) throw DataError("a flipper's pictures hardly turn");
+  const double c = std::cos(turn), s = std::sin(turn);
+  const double bx = b.x - (c * a.x - s * a.y), by = b.y - (s * a.x + c * a.y);
+  const double d = (1 - c) * (1 - c) + s * s;
+  return {static_cast<int>(std::lround(((1 - c) * bx - s * by) / d)), static_cast<int>(std::lround((s * bx + (1 - c) * by) / d))};
 }
 
 void set(Bytes& mask, int x, int y) { mask[static_cast<std::size_t>(y) * kPitch + (x >> 3)] |= static_cast<u8>(0x80 >> (x & 7)); }
@@ -172,6 +207,11 @@ DreamsData DreamsData::load(const std::filesystem::path& dir, int table) {
     }
     s.bats_.push_back(std::move(frames));
   }
+  for (int side = 0; side < 2; ++side) {
+    const auto& frames = s.bats_[static_cast<std::size_t>(side)];
+    const Axis axis = axisBetween(frames.front(), frames.back());
+    s.axes_[static_cast<std::size_t>(side)] = {axis.x, axis.y - kTop};
+  }
   return s;
 }
 
@@ -193,8 +233,6 @@ void DreamsData::lay(Engine& e) const {
                    at::hitTriggerList})
     e.nativeW(e.A(list)) = 0;
 
-  const Layout& layout = layoutOf(table_);
-
   // Party Land's two lower flippers made into Ignition's: their places, what they turn about,
   // and the shape the ball meets at each step of the swing, which is the level picture turned.
   // (The box in which the ball is near one is as Party Land has it.) The upper one is taken away.
@@ -202,11 +240,12 @@ void DreamsData::lay(Engine& e) const {
   for (int side = 0; side < 2; ++side) {
     const u16 record = static_cast<u16>(first + side * flipperRec::size);
     auto field = [&](u16 o) { return e.nativeW(static_cast<u16>(record + o)); };
-    const int left = layout.pivotX[side] - (side == 0 ? 9 : 48), top = kTop + layout.pivotY - 26;
+    const int pivotX = axes_[static_cast<std::size_t>(side)][0], pivotY = axes_[static_cast<std::size_t>(side)][1];
+    const int left = axes_[static_cast<std::size_t>(side)][0] - (side == 0 ? 9 : 48), top = kTop + axes_[static_cast<std::size_t>(side)][1] - 26;
     field(flipperRec::x) = static_cast<u16>(left);
     field(flipperRec::y) = static_cast<u16>(top);
-    field(flipperRec::originX) = static_cast<u16>(layout.pivotX[side]);
-    field(flipperRec::originY) = static_cast<u16>(kTop + layout.pivotY);
+    field(flipperRec::originX) = static_cast<u16>(axes_[static_cast<std::size_t>(side)][0]);
+    field(flipperRec::originY) = static_cast<u16>(kTop + axes_[static_cast<std::size_t>(side)][1]);
 
     const TableScreen::Bat& level = bats_[static_cast<std::size_t>(side)][kLevel];
     const int bytes = field(flipperRec::width) * 2, rows = field(flipperRec::rows), steps = field(flipperRec::lastPicture) + 1;
@@ -220,10 +259,10 @@ void DreamsData::lay(Engine& e) const {
         for (int b = 0; b < bytes; ++b, ++to) {
           u8 byte = 0;
           for (int bit = 0; bit < 8; ++bit) {
-            const float u = way * static_cast<float>(left + b * 8 + bit - layout.pivotX[side]);
-            const float v = static_cast<float>(top + r - (kTop + layout.pivotY));
-            const int x = layout.pivotX[side] + static_cast<int>(std::lround(way * (u * c + v * sine))) - level.x;
-            const int y = kTop + layout.pivotY + static_cast<int>(std::lround(v * c - u * sine)) - level.y;
+            const float u = way * static_cast<float>(left + b * 8 + bit - pivotX);
+            const float v = static_cast<float>(top + r - (kTop + pivotY));
+            const int x = pivotX + static_cast<int>(std::lround(way * (u * c + v * sine))) - level.x;
+            const int y = kTop + pivotY + static_cast<int>(std::lround(v * c - u * sine)) - level.y;
             if (x >= 0 && y >= 0 && x < level.width && y < level.height && level.pixels[static_cast<std::size_t>(y) * level.width + x] != 0)
               byte |= static_cast<u8>(0x80 >> bit);
           }

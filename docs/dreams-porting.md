@@ -40,7 +40,7 @@ ones. The referee prints `handlers met`.
 | the table's number | `ds:9bdf`: 0 Ignition, 1 Steel Wheel, 2 Beat Box, 3 Nightmare |
 | list pointers and constants | `kWords` in `PdRules::setup`, from the set-up at `pd:07a9`, `0901`, `0a59`, `0bb7` |
 | the ball reset's own events | `resetBall` (Steel Wheel pushes one, `pd:42fb`) |
-| picture: palette, flippers' places and pivots, ramps or not | `layoutOf` in `DreamsData.cpp` |
+| picture: palette, flippers' places, ramps or not | `layoutOf` in `DreamsData.cpp` |
 | ball: the flippers' four words and shape heights | `PdPhysics::setup` |
 | menu, best scores | `Front` (two banners fit a page), `App`, `TABLE5.HI`/`TABLE6.HI`, `Config` |
 
@@ -61,7 +61,7 @@ two of them gives the numbers: the palette's place (the word at `91bf`), its col
 |---|---|---|---|---|
 | palette, in segment `070c` | `1ea8`, 125 colours | `20d6`, 110 | `22aa`, 115 | `249c`, 126 |
 | flippers' places, in the file | `1265c` | `126c0` | `126c0` | `126c0` |
-| flippers turn about | 89 and 200, 460 | 92 and 204, 471 | 91 and 203, 470 (judged from the picture) | 92 and 204, 471 (Steel Wheel's: to be judged in play) |
+| flippers turn about (found from the pictures, not set) | 89 and 200, 460 | 92 and 204, 471 | 92 and 204, 471 | 92 and 204, 471 |
 | ramps | none | two | yes | yes |
 | mirror, flippers' depth (`9c22`, `9c24`) | `121`, `4c` | `129`, `4f` | `127`, `4e` | `129`, `4f` |
 | shape heights | `80bf` | `80e1` | `80e1` | `80e1` |
@@ -140,8 +140,8 @@ What it needed beyond the table of numbers above:
 - the menu's page holds two banners, so the third table made a second page (space, or the cursor
   going on).
 - the referee: 3 seeds of 3000 frames showed the missing text at once (`75ae` to `75b5`).
-- the flippers' pivots are not read from PD.EXE; they were set to where the lane guides end in the
-  picture. Check them in play.
+- its flippers are Steel Wheel's and Nightmare's, the same five pictures at the same places, so it
+  turns about the same point (an earlier judgement from the lane guides was a dot off).
 
 ## Nightmare (table 3 in PD.EXE; 4 on the command line)
 
@@ -160,4 +160,15 @@ What it needed beyond the table of numbers above:
 - the referee: 3 seeds of 3000 frames, no difference, with the ball moving (1396 of its instructions)
   and in the rules (1387).
 - random play seldom reaches its bumpers: the test plays twelve games on it, not four.
-- the flippers' pivots are Steel Wheel's, not read from PD.EXE. Check them in play.
+- its flippers' pictures are Steel Wheel's, so the same axis comes out of them.
+
+## Where a flipper turns about
+
+PD.EXE has no such point to read: it draws a flipper as five pictures (10 frames for the pair,
+ten bytes each in the places' list: x at +0, y at +4), and the recompilation (`pd_sprite.c`) does
+the same. The five are one shape turned, so one point stands still between any two; `DreamsData`
+finds it from the lit dots' middle and their direction in the rest picture and the raised one
+(`axisBetween`), and the test `dreams_flippers_turn_about_where_their_pictures_say` holds it. It
+gives exactly what was judged right in play for Ignition and Steel Wheel. Nothing to set for a new
+table. Not to be mistaken for the four words at `ds:8091` (97, 463 and 206, 463 in all four
+tables): those are the lever a flipper's surface speed is measured from, in the ball's physics.

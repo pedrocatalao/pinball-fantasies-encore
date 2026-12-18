@@ -53,6 +53,9 @@ class DreamsData {
   const BallSprite& ball() const { return ball_; }
   /// Ignition's own pictures of its flippers, left then right, each from at rest to raised.
   const std::vector<std::vector<TableScreen::Bat>>& bats() const { return bats_; }
+  /// Where a flipper turns about, in Dreams' dots (x, and y from the top of the picture), found
+  /// from its pictures: PD.EXE draws it as five of them and has no axis of its own to read.
+  std::array<int, 2> flipperAxis(int side) const { return axes_.at(static_cast<std::size_t>(side)); }
 
  private:
   int table_ = 0;
@@ -67,6 +70,7 @@ class DreamsData {
   Bytes mapSegment_, lowerMap_, upperMap_;
   Bytes cover_;  ///< what of the picture hides a ball under it, empty without ramps
   std::vector<std::vector<TableScreen::Bat>> bats_;
+  std::array<std::array<int, 2>, 2> axes_{};
 };
 
 }  // namespace encore
