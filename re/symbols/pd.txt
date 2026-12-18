@@ -1,0 +1,70 @@
+# Names for places in Pinball Dreams' PD.EXE, those the ball uses (engine/dreams/PdPhysics).
+# "c" lines name code in segment 0000, "d" lines name data in segment 0a59, "i" lines name values
+# the code carries. A place in the file is segment * 16 + address + 0x400.
+
+# --- segments
+i 070c colourSegment            ; with the sine table
+i 0a59 dataSegment              ; from 99f0 on it is the map segment too
+i 1450 mapSegment               ; the row index, then the two levels' maps at 0800 and 4680
+
+# --- the frame
+c 1115 ballFrame                ; three steps and the ball's picture
+c 11d3 nudge
+c 131e plunger
+c 1476 rules
+c 2276 ballStep
+c 222c stepSize
+c 1a8e flipperPictures
+c 4f79 sprite
+
+# --- set-up
+c 06ed loadMaps
+c 0cfd placeFlipperShapes
+c 1b23 ballToStart
+c 1dba listFlipperShapes        ; each picture's shape into 9bba
+c 1dda indexMap                 ; where each row of the map begins
+
+# --- meeting things
+c 1e15 flipperSweep
+c 1e6c inShape
+c 1f00 mapAt
+c 1f6b collide
+c 204a flipperEdge
+c 212a specialDot               ; one-way lines, gravity, levels, events
+c 2176 mapCode
+c 243d bounce
+c 2723 surface
+c 28a6 respond
+
+# --- arithmetic
+c 21e8 sine
+c 261a timesSine
+c 2657 multiply
+c 2668 multiplySigned
+c 2694 quarter
+c 26b5 capSpeed                 ; to 0fa0 either way
+c 26d8 divide
+c 2713 divideSigned
+
+# --- flippers and gravity
+c 27e5 flippersAndGravity
+c 2842 flipper
+
+# --- data
+d 80af flipperShapes            ; 17 records, each beginning with its length
+d 80b3 playfieldMap
+d 80bf flipperHeightsIgnition
+d 80e1 flipperHeightsSteelWheel
+d 8f5f state                    ; 8 paused, 9 tilted
+d 8f94 drained
+d 9b91 keys
+d 9bba flipperShapeList
+d 9bf9 tablePush
+d 9c04 leftFlipperPicture
+d 9c0c rightFlipperPicture
+d 9c0f gravityAcross
+d 9c11 gravityDown              ; 9, or 11h where it is steep
+d 9c26 ballX                    ; 24 bits, in 1024ths of a map dot
+d 9c29 ballY
+d 9c2e speedX
+d 9c30 speedY

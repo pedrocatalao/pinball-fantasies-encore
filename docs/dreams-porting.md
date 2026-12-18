@@ -8,8 +8,8 @@ Addresses are PD.EXE's (1993 DOS release). Data is segment `0a59`, colours `070c
 
 ## The order that worked
 
-1. **Playfield only** (`DreamsSpike`): picture, walls, gates, flippers. Play it before writing
-   any rules.
+1. **Picture and ball** (`DreamsData`, `PdPhysics`): picture, flippers, maps. Play it before
+   writing any rules.
 2. **Referee, then rules.** `tools/oracle/dreams.cpp` runs PD.EXE's frame beside `PdRules`.
    Write a routine, run it, fix the first difference.
 3. **Between balls**: new ball, player's turn, locked balls. The referee calls these one at a
@@ -40,9 +40,8 @@ ones. The referee prints `handlers met`.
 | the table's number | `ds:9bdf`: 0 Ignition, 1 Steel Wheel, 2 Beat Box, 3 Nightmare |
 | list pointers and constants | `kWords` in `PdRules::setup`, from the set-up at `pd:07a9`, `0901`, `0a59`, `0bb7` |
 | the ball reset's own events | `resetBall` (Steel Wheel pushes one, `pd:42fb`) |
-| playfield: palette, flippers, bumpers, slingshots, rail feet, ramps | `layoutOf` in `DreamsSpike.cpp` |
-| one-way lines | `DreamsSpike`, found by play and stuck-ball runs |
-| places a ball can rest | `traps_` or `still_` in `DreamsTable` |
+| picture: palette, flippers' places and pivots, ramps or not | `layoutOf` in `DreamsData.cpp` |
+| ball: the flippers' four words and shape heights | `PdPhysics::setup` |
 | menu, best scores | `Front` (two banners fit a page), `App`, `TABLE5.HI`/`TABLE6.HI`, `Config` |
 
 The files end `.IGN`, `.STW`, `.BBX` and `.NTM`; the module is `LEVEL1.MOD` onwards. The sound
@@ -63,29 +62,12 @@ two of them gives the numbers: the palette's place (the word at `91bf`), its col
 | palette, in segment `070c` | `1ea8`, 125 colours | `20d6`, 110 |
 | flippers' places, in the file | `1265c` | `126c0` |
 | flippers turn about | 89 and 200, 460 | 92 and 204, 471 |
-| bumpers | two | three |
 | ramps | none | two |
 
-`--dreams-spike <dir> --dreams-table 2` goes straight to Steel Wheel.
+`--dreams <dir> --dreams-table 2` goes straight to Steel Wheel.
 
-**Ramps** are the engine's second level. `TBLDETHI` is its walls, made as the playfield's are,
-filled from a place inside each ramp and stopped at the lines that take the ball down. In the
-maps a sensor line of angle `fe` goes up and one of `fd` comes down (`pd:1e02`): each is a box
-in Party Land's list for that way (room for five up, ten down). Picture colours from 128 stand
-over a ball below. Lines of angle `fc` make the pull on the ball 17 in place of 9, and `fb`
-puts it back (`pd:2176`, `21d9`): `beforeProbe` follows them and adds the difference. The
-level top of Steel Wheel's high ramp held the ball until it was given a push there (`crest`).
-The rules have switch lists of their own for up there (`pd:2183`, `21b2`): tell them which level
-the ball is on (`PdRules::setLevel`).
-
-Run random games with the rules on as well as without. With them, Steel Wheel's ball went up and
-down for good between its first bumper and the lane above (a straight kick now leans), and
-balanced on the posts between the lanes (`still_`).
-
-A rail whose two lines in the map are a ball's width apart vanishes when the walls are widened
-by the ball, and the ball goes through it (Steel Wheel's, beside its cages). Put such rails in by
-hand (`thin` in `layoutOf`). To find them, flood from the open with the engine's ball and with the
-map's lines, the flippers' feet shut in both, and compare.
+**Ramps** need nothing: the ball goes up and down by the maps' own lines. Picture colours from
+128 stand over a ball below (`cover_`).
 
 ## Sound lists (sound segment)
 
@@ -112,6 +94,19 @@ PD.EXE tests the table's number in places `PdRules` follows only for Ignition:
 
 Table 0 alone has the boosters' text. Search the listing for `9bdf` before each table.
 
+## The ball
+
+`PdPhysics` is PD.EXE's own and takes the table's number: a new table needs its flippers' words
+and shape heights in `setup` (from `pd:07a9` onwards), and its map files.
+
+The program's data segment and its maps' segment overlap in memory (data from `99f0` is the
+maps). A list left unset can reach across, so set a ball up as a game does (`resetBall`) before
+comparing.
+
+The referee only finds what one side does and the other does not. Both once lacked `pd:1dba`,
+which points the flippers' pictures at their shapes, and agreed on a ball that went through the
+flippers: read the program's start-up for what runs once.
+
 ## Traps
 
 - **The referee stubs hide state.** The display routine counts the hurry-up and lets go of
@@ -121,11 +116,9 @@ Table 0 alone has the boosters' text. Search the listing for `9bdf` before each 
   or a routine that should ask again and does not goes unnoticed.
 - **PD.EXE has bugs.** Its list of locks ends in FFFFh, which it reads as a full lock. Keep
   `PdRules` faithful and guard in the table class.
-- **Balls stick** on rails, flipper pivots and post tops that the original's physics never
-  rests on. Run many random games and look for a ball that does not move.
 - **Test harnesses** must call `noSound()` every frame, or waits for a jingle never end.
-- **Party Land shows through**: its words ("GETTING SICK HUH"), its drop targets in the walls,
-  its bumper scores, its music places.
+- **Party Land shows through**: its words ("GETTING SICK HUH"), its bumper scores, its music
+  places.
 
 ## Commands
 

@@ -349,18 +349,18 @@ bool App::init() {
   sender_->send();
 
   // Pinball Dreams, where its folder is beside this game's: a page of its own in the menu.
-  auto dreamsDir = options_.dreamsSpike;
+  auto dreamsDir = options_.dreams;
   if (!dreamsDir) dreamsDir = file::findCaseInsensitive(files_.directory.parent_path(), "DREAMS");
-  if (dreamsDir && (options_.dreamsSpike || file::findCaseInsensitive(*dreamsDir, "PD.EXE"))) {
+  if (dreamsDir && (options_.dreams || file::findCaseInsensitive(*dreamsDir, "PD.EXE"))) {
     try {
-      std::vector<encore::DreamsSpike> tables;
-      for (int table = 0; table < 2; ++table) tables.push_back(encore::DreamsSpike::load(*dreamsDir, table));
+      std::vector<encore::DreamsData> tables;
+      for (int table = 0; table < 2; ++table) tables.push_back(encore::DreamsData::load(*dreamsDir, table));
       dreams_ = std::move(tables);
     } catch (const std::exception& e) {
       log::error(std::string("Pinball Dreams is left out: ") + e.what());
     }
   }
-  if (options_.dreamsSpike && !dreams_.empty()) {
+  if (options_.dreams && !dreams_.empty()) {
     openTable(encore::Front::kIgnition + std::clamp(options_.dreamsTable, 0, 1));
   } else if (!options_.replays.empty() && openReplay(options_.replays[0])) {
     nextReplay_ = 1;
@@ -567,7 +567,7 @@ void App::openIntro(int returningFrom) {
   // (whether PORTABLE can be changed is looked into now, for the options page the menu has)
   portableLock_ = portableLock(!portable_, dataSize(saveDir_));
   std::vector<encore::MenuBanner> banners;
-  for (const encore::DreamsSpike& table : dreams_) banners.push_back(table.banner());
+  for (const encore::DreamsData& table : dreams_) banners.push_back(table.banner());
   intro_ = std::make_unique<encore::Front>(*prg, *mod, config_, returningFrom, portableLock_, portableError_, std::move(banners));
   holdHd(false);
   showLooks();

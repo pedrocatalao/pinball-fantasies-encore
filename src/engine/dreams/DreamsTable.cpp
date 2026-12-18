@@ -1,7 +1,7 @@
 #include "engine/dreams/DreamsTable.h"
 
+#include <utility>
 #include <algorithm>
-#include <cstdlib>
 #include <string>
 #include <string_view>
 
@@ -28,14 +28,19 @@ constexpr u8 kFlipperEffect = 3, kNewBallEffect = 5, kLaunchEffect = 7, kCountEf
 /// The period's clock: PD.EXE's driver counts it a little faster than the Amiga's does (pd:CODE,
 /// sound segment 1c0d:4d61).
 constexpr u32 kSoundClock = 3600000;
-/// Above this (in map dots) a ball at rest is nobody's doing.
-constexpr int kUpperTable = 200;
+/// PD.EXE's steps a second (three a frame, seventy frames), and this engine's frames.
+constexpr int kStepsASecond = 210, kFramesASecond = 60;
+/// Where PD.EXE keeps the keys held, a bit each, and what tells of the ball and the flippers.
+constexpr u16 kKeys = 0x9b91, kState = 0x8f5f, kDrained = 0x8f94, kLevel = 0x7c4b;
+constexpr u16 kLeftPicture = 0x9c04, kRightPicture = 0x9c0c;
+constexpr u16 kTilted = 9;       ///< the state too many nudges leave (pd:11ea)
+constexpr int kBatPictures = 17;  ///< the flippers' places from rest to raised
 /// The jingles by their numbers in PD.EXE's lists, which mean the same on every table.
 constexpr u8 kPlayJingle = 0, kPlungerJingle = 1, kWarnJingle = 9, kNewGameJingle = 3, kExtraBallJingle = 4,
              kGameOverJingle = 5, kQuietJingle = 6, kAfterHighScoreJingle = 12;
 constexpr u8 kDemoTune = 0, kHighScoreTune = 1;
 
-ForeignModule moduleOf(const DreamsSpike::Sounds& sounds) {
+ForeignModule moduleOf(const DreamsData::Sounds& sounds) {
   const auto& j = sounds.jingles;
   const u8 demo = sounds.tunes[kDemoTune];
   ForeignModule m;
@@ -78,18 +83,17 @@ void digits(const dreams::PdMemory& m, u16 from, u8* to) {
 
 }  // namespace
 
-DreamsTable::DreamsTable(ByteView prg, const DreamsSpike& spike)
-    : PartyLand(prg), events_(spike.events()), table_(spike.table()), start_(spike.memory()), sounds_(spike.sounds()), module_(moduleOf(sounds_)) {
+DreamsTable::DreamsTable(ByteView prg, const DreamsData& data)
+    : PartyLand(prg), table_(data.table()), start_(data.memory()), data_(data), sounds_(data.sounds()), module_(moduleOf(sounds_)) {
   start_.b(kSoundRequest, 0xff);  // nothing asked for yet (pd:0026)
   start_.b(kJingleRequest, 0xff);
   memory_ = std::make_unique<dreams::PdMemory>(start_);
   rules_ = std::make_unique<dreams::PdRules>(*memory_);
   rules_->setup(table_);
-  // The table's own traps in place of Party Land's (Engine::freeTrappedBall): the top of the table,
-  // where a ball can balance on a post between the lanes, or on a one-way line and the wall
-  // under it. A nudge there rolls it off. (Steel Wheel's are seen to in ruleFrame.)
-  if (table_ == 0) traps_ = {{96, 90, 200, 114, 256}};
-  else traps_ = {};
+  ball_ = std::make_unique<dreams::PdPhysics>(*memory_);
+  ball_->load(data.mapSegment(), data.lowerMap(), data.upperMap());
+  ball_->setup(table_);
+  ownPhysics = [this] { ballTime(); };
   bumpersScore = false;  // Dreams scores them with what it scores everything with
   // Party Land's words for a lost ball, in every place its program has them: ours
   constexpr std::string_view theirs = "GETTING SICK HUH", ours = "   BALL LOST    ";
@@ -104,8 +108,11 @@ DreamsTable::DreamsTable(ByteView prg, const DreamsSpike& spike)
     *memory_ = start_;
     rules_ = std::make_unique<dreams::PdRules>(*memory_);
     rules_->setup(table_);
-    upper_ = false;
-    held_ = hole_ = onLine_ = releasing_ = false;
+    ball_ = std::make_unique<dreams::PdPhysics>(*memory_);
+    ball_->load(data_.mapSegment(), data_.lowerMap(), data_.upperMap());
+    ball_->setup(table_);
+    held_ = releasing_ = false;
+    owed_ = steps_done_ = 0;
     newGameTable();
   });
   bind(party::routines::tableFrame, [this] {
@@ -116,13 +123,6 @@ DreamsTable::DreamsTable(ByteView prg, const DreamsSpike& spike)
     if (B(var::flipperPressed) != kSet) return;
     B(var::flipperPressed) = 0;
     memory_->b(0x8f93, 0xff);
-  });
-  // Steel Wheel's first bumper stands right under a lane, and this engine's kick from its top
-  // is straight up: the ball came down on it and went up again for good. Such a kick leans.
-  bind(party::routines::tableBumper, [this] {
-    if (table_ != 1 || std::abs(W(at::ballVx).s()) >= 200) return;
-    leanLeft_ = !leanLeft_;
-    W(at::ballVx) = static_cast<u16>(W(at::ballVx).s() + (leanLeft_ ? -300 : 300));
   });
   bind(party::routines::tableDrained, [this] { ballDrained(); });
   // Dreams has no match: a game over goes straight on to the best scores (pd:1926)
@@ -145,9 +145,8 @@ void DreamsTable::clearBall() {
     rules_->setPlayer(std::clamp<int>(B(var::player), 1, 8) - 1);
     rules_->resetBall();
   }
-  held_ = hole_ = onLine_ = releasing_ = false;
-  if (rules_ && upper_) rules_->setLevel(false);
-  upper_ = false;
+  held_ = releasing_ = false;
+  if (ball_) ball_->mapCode(0xfd);  // the playfield's map and lists again
   lockFrames_ = 0;
   song_ = waitPlace();  // (the engine starts it, as the ball is served)
 }
@@ -187,7 +186,8 @@ void DreamsTable::playRequests() {
     }
   } else if (const u8 effect = m.b(kSoundRequest); effect != 0xff) {
     m.b(kSoundRequest, 0xff);
-    if (effect < sounds_.effects.size() && sounds_.effects[effect] != 0)
+    // (the flippers and the plunger are sounded by the engine as their keys are read)
+    if (effect < sounds_.effects.size() && effect != kFlipperEffect && effect != kLaunchEffect && sounds_.effects[effect] != 0)
       sound->effect(static_cast<u8>(ForeignModule::kOwnSample | sounds_.effects[effect]), 0, 0, 4);
   }
 }
@@ -211,8 +211,9 @@ void DreamsTable::ballDrained() {
     rules_->releaseLocked();
     B(at::ballLost) = 0;
     B(var::ballHidden) = kSet;
-    placeBall(party::spots::dropZone);
-    held_ = hole_ = releasing_ = true;
+    B(at::ballLost) = 0;
+    memory_->b(kDrained, 0);
+    held_ = releasing_ = true;
     lockFrames_ = 0;
     return;
   }
@@ -227,11 +228,14 @@ void DreamsTable::ballDrained() {
 }
 
 void DreamsTable::serveAfterLock() {
+  ball_->mapCode(0xfd);
+  rules_->toStart();
   rules_->newBall();  // (with a ball locked, only what is the ball's own)
-  held_ = hole_ = onLine_ = false;
+  memory_->b(kDrained, 0);
+  held_ = false;
   B(var::ballHidden) = kSet;
   B(at::ballUntouched) = kSet;
-  placeBall(kw(at::serveXInsn, 4), kw(at::serveYInsn, 4));
+  parkBall();
   startBall();
   B(var::scoredThisBall) = kSet;
   // the lock's jingle goes on, and the plunger's music after it
@@ -240,58 +244,87 @@ void DreamsTable::serveAfterLock() {
   memory_->b(kSoundRequest, kNewBallEffect);
 }
 
-void DreamsTable::ruleFrame() {
+void DreamsTable::giveKeys() {
+  dreams::PdMemory& m = *memory_;
+  const auto key = [&](u16 at_, u8 bit, bool held) {
+    m.b(at_, static_cast<u8>(held ? m.b(at_) | bit : m.b(at_) & ~bit));
+  };
+  const bool live = B(at::flippersLive) != 0;
+  key(kKeys + 5, 0x04, live && (B(at::keys) & keyBits::leftFlipper));
+  key(kKeys + 6, 0x40, live && (B(at::keys) & keyBits::rightFlipper));
+  key(kKeys + 7, 0x02, B(at::spaceHeld) != 0);
+  key(kKeys + 10, 0x01, B(at::plungerHeld) != 0);
+}
+
+void DreamsTable::takeBall() {
+  dreams::PdMemory& m = *memory_;
+  // 24 bits, in 1024ths of a dot
+  const auto place = [&](u16 at_) { return static_cast<i32>(m.w(at_) | (static_cast<u32>(m.b(static_cast<u16>(at_ + 2))) << 16)) << 8 >> 8; };
+  const i32 x = place(0x9c26) - kMiddle * 1024, y = place(0x9c29) + (kTop - kMiddle) * 1024;
+  W(at::ballX) = static_cast<u16>(x >> 10);
+  W(at::ballY) = static_cast<u16>(y >> 10);
+  W(at::ballXFixed) = static_cast<u16>(x);
+  W(at::ballXFixed, 2) = static_cast<u16>(x >> 16);
+  W(at::ballYFixed) = static_cast<u16>(y);
+  W(at::ballYFixed, 2) = static_cast<u16>(y >> 16);
+  // (the speeds are PD.EXE's, by its own step: nothing here moves the ball by them)
+  W(at::ballVx) = m.w(0x9c2e);
+  W(at::ballVy) = m.w(0x9c30);
+  B(at::layer) = m.b(kLevel) == 0xc0 ? layers::ramps : layers::playfield;
+  for (int side = 0; side < 2; ++side) {
+    const u16 record = static_cast<u16>(A(at::flippers) + side * flipperRec::size);
+    auto field = [&](u16 o) -> decltype(auto) { return nativeW(static_cast<u16>(record + o)); };
+    const int at_ = m.b(side == 0 ? kLeftPicture : kRightPicture), last = kBatPictures - 1;
+    field(flipperRec::picture) = static_cast<u16>((at_ * field(flipperRec::lastPicture) + last / 2) / last);
+    field(flipperRec::position) = static_cast<u16>((at_ * field(flipperRec::lastPosition) + last / 2) / last);
+  }
+}
+
+void DreamsTable::ballTime() {
+  nudgeAndFlippers();  // (the table's shake as it is drawn; the flippers are set below)
   playRequests();
   if (B(var::betweenBalls) == kSet) return;  // the engine is counting the bonus
-  // What Party Land's triggers say of the plunger's lane: once the ball is out of it, the
-  // display shows the score and the game's own tune plays.
-  if (B(var::ballHidden) != kSet && W(at::ballX).s() < kLane) {
-    B(var::ballOnPlunger) = 0;
-    if (B(var::ballUntouched) == kSet) {
-      B(var::ballUntouched) = 0;
-      B(var::playersMayJoin) = 0;
-      B(var::specialPlungerEvent) = 0;
-      B(var::partyOn) = 0;
-      memory_->b(kJingleRequest, kPlayMusic);
-    }
+  giveKeys();
+  W(at::tiltCounter) = 0;  // Dreams counts the nudges itself
+  const bool away = B(var::ballHidden) == kSet && !held_;  // put away by the engine
+  for (owed_ += kStepsASecond; owed_ >= kFramesASecond; owed_ -= kFramesASecond) {
+    // (a countdown on the display stands the whole program still but for itself)
+    if (!rules_->busy() && !away) ball_->step();
+    if (++steps_done_ < 3) continue;
+    steps_done_ = 0;
+    pdFrame();
+    playRequests();
   }
+  if (!away) takeBall();
+  const dreams::PdPhysics::Felt felt = std::exchange(ball_->felt, {});
+  feel_.bumper |= felt.bumper;
+  feel_.sling |= felt.sling;
+  feel_.nudge |= felt.nudge;
+  if (felt.launch) feel_.launch = felt.launch;
+}
+
+void DreamsTable::pdFrame() {
   dreams::PdMemory& m = *memory_;
   rules_->setPlayer(std::clamp<int>(B(var::player), 1, 8) - 1);
   m.b(0x8e93, B(at::tilted) == kSet ? 0xff : 0);
-  m.w(pd::clock, static_cast<u16>(m.w(pd::clock) + 1));
-
-  // up on the ramps the rules have other things to hit
-  if (const bool upper = B(at::layer) == layers::ramps; upper != upper_) {
-    upper_ = upper;
-    rules_->setLevel(upper);
-    onLine_ = false;
-  }
   if (!rules_->busy()) {
-    const int x = W(at::ballX).s() + kMiddle, y = W(at::ballY).s() + kMiddle - kTop;
-    const bool free = !held_ && B(var::ballHidden) != kSet;
-    int atX = 0, atY = 0;  // (nowhere, for a ball that has not moved, as the program has it)
-    if (free && (x != lastX_ || y != lastY_)) {
-      crossLines(x, y);
-      atX = x, atY = y;
-      // a thing touched and left again between two frames is found among the sub-steps
-      for (std::size_t i = kSteps - std::min<std::size_t>(stepsKept_, 4); i < kSteps; ++i) {
-        const int sx = steps_[i].x / 1024 + kMiddle, sy = steps_[i].y / 1024 + kMiddle - kTop;
-        if (rules_->touches(sx, sy)) atX = sx, atY = sy;
+    m.w(pd::clock, static_cast<u16>(m.w(pd::clock) + 1));
+    if (B(var::ballHidden) != kSet || held_) {
+      ball_->picture();
+      ball_->nudge();
+      ball_->plunger();
+      if (m.w(kState) == kTilted) {
+        m.w(kState, 0);
+        if (B(at::tilted) != kSet && B(at::noTilt) != kSet) {
+          B(at::tilted) = kSet;
+          feel_.tilt = true;
+          todo(at::tableTilt);
+        }
       }
-      m.b(0x9bf4, 0);
-    }
-    // Steel Wheel's top lanes have round posts between them, where this engine's ball balances
-    // and Dreams' does not: one still for two seconds up there is rolled off
-    still_ = free && x == lastX_ && y == lastY_ && y < kUpperTable ? still_ + 1 : 0;
-    if (table_ == 1 && still_ >= 120) {
-      still_ = 0;
-      leanLeft_ = !leanLeft_;
-      W(at::ballVx) = static_cast<u16>(leanLeft_ ? -256 : 256);
-    }
-    lastX_ = x, lastY_ = y;
-    if (free) {
-      m.w(pd::ballX, static_cast<u16>(std::max(atX, 0)));
-      m.w(pd::ballY, static_cast<u16>(std::max(atY, 0)));
+      if (m.b(kDrained) == 0xff && B(at::ballLost) != kSet) {
+        B(at::ballLost) = kSet;
+        feel_.drain = true;
+      }
     }
   }
 
@@ -312,9 +345,24 @@ void DreamsTable::ruleFrame() {
   digits(m, static_cast<u16>(player + pd::bonus), bonus);
   for (u16 i = 0; i < 12; ++i) B(var::bonus, i) = bonus[i];
   B(var::bonusMultiplier) = std::max<u8>(m.b(0x8f71), 1);
+}
 
+void DreamsTable::ruleFrame() {
+  if (B(var::betweenBalls) == kSet) return;
+  // What Party Land's triggers say of the plunger's lane: once the ball is out of it, the
+  // display shows the score and the game's own tune plays.
+  if (B(var::ballHidden) != kSet && W(at::ballX).s() < kLane) {
+    B(var::ballOnPlunger) = 0;
+    if (B(var::ballUntouched) == kSet) {
+      B(var::ballUntouched) = 0;
+      B(var::playersMayJoin) = 0;
+      B(var::specialPlungerEvent) = 0;
+      B(var::partyOn) = 0;
+      memory_->b(kJingleRequest, kPlayMusic);
+    }
+  }
+  dreams::PdMemory& m = *memory_;
   for (u16 i = 0; i < m.w(pd::lampCount) * 3; ++i) colours()[0x40 * 3 + i] = m.b(static_cast<u16>(pd::lampColours + i));
-
   holdAndRelease();
 }
 
@@ -329,21 +377,6 @@ void DreamsTable::showLine() {
     else text += c == '<' ? '\\' : c == '>' ? ']' : ' ';  // (the engine's brackets)
   }
   write(text);
-}
-
-void DreamsTable::crossLines(int x, int y) {
-  // along the way it came, a dot at a time; a line counts once until the ball is off it
-  const int dx = x - lastX_, dy = y - lastY_;
-  const int n = std::min(std::max(std::abs(dx), std::abs(dy)), 32);
-  for (int i = 1; i <= n; ++i) {
-    const int px = lastX_ + dx * i / n, py = lastY_ + dy * i / n;
-    u8 event = 0;
-    for (int side = 0; side < 2 && !event; ++side)  // (a sloping line's dots meet at corners)
-      if (const Bytes& lines = events_[upper_ ? 1 : 0]; px + side >= 0 && py >= 0 && px + side < kWidth && static_cast<std::size_t>(py) * kWidth < lines.size())
-        event = lines[static_cast<std::size_t>(py) * kWidth + px + side];
-    if (event && !onLine_) memory_->b(pd::mapEvent, event);
-    onLine_ = event != 0;
-  }
 }
 
 void DreamsTable::holdAndRelease() {
@@ -364,24 +397,16 @@ void DreamsTable::holdAndRelease() {
     }
   }
 
+  // the rules hold the ball and give it out again where it is to go; here it is only hidden
   const bool hold = m.b(pd::ballHeld) != 0 || rules_->busy();
   if (hold && !held_ && B(var::ballHidden) != kSet) {
     held_ = true;
     B(var::ballHidden) = kSet;
   }
-  if (held_ && m.b(pd::ballHeld) != 0) hole_ = true;
   if (held_ && !hold) {
     held_ = false;
     B(var::ballHidden) = 0;
-    if (hole_) {
-      hole_ = false;
-      // (the program's speeds are by its step, of which it has three to this engine's four)
-      const auto speed = [&](u16 where) { return static_cast<u16>(static_cast<i16>(static_cast<i16>(m.w(where)) * 3 / 4)); };
-      placeBall(static_cast<u16>((m.w(pd::releaseX) >> 2) - kMiddle), static_cast<u16>((m.w(pd::releaseY) >> 2) + kTop - kMiddle));
-      W(at::ballVx) = speed(pd::releaseVx);
-      W(at::ballVy) = speed(pd::releaseVy);
-      lastX_ = m.w(pd::releaseX) >> 2, lastY_ = m.w(pd::releaseY) >> 2;
-    }
+    takeBall();
   }
 }
 

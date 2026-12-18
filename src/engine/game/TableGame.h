@@ -25,7 +25,7 @@
 
 namespace encore {
 
-class DreamsSpike;
+class DreamsData;
 
 class TableGame {
  public:
@@ -36,8 +36,8 @@ class TableGame {
     u64 seed = 0;
     Recording::Carry carry;
     bool picture = true;  ///< false for a table nobody will look at
-    /// A developer's trial: a Dreams table laid over this one (engine/dreams/DreamsSpike.h).
-    const DreamsSpike* dreams = nullptr;
+    /// A developer's trial: a Dreams table laid over this one (engine/dreams/DreamsData.h).
+    const DreamsData* dreams = nullptr;
   };
 
   /// `prg` and `module` are the bytes of TABLEn.PRG and TABLEn.MOD; `table` 0 to 3.

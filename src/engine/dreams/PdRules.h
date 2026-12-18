@@ -76,6 +76,8 @@ class PdRules {
   /// else after a while without score the table's own texts, else the player and the score.
   /// Called alone, with no game on, for those texts.
   void display();
+  /// The ball put at its start, in the plunger's lane (pd:1b23).
+  void toStart();
   /// A new ball (pd:1b57): what does not carry over from the last is put right.
   void newBall();
   /// The same, and before it everything a player's turn starts from (pd:0fe0): the targets

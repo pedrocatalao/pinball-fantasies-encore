@@ -12,6 +12,7 @@
 
 #include "Cpu.h"
 #include "core/File.h"
+#include "engine/dreams/PdPhysics.h"
 #include "engine/dreams/PdRules.h"
 
 using namespace encore;
@@ -19,7 +20,8 @@ using namespace encore::dreams;
 
 namespace {
 
-constexpr u16 kLoad = 0x0100, kData = 0x0a59, kStack = 0x9000, kBack = 0xfff0;
+constexpr u16 kLoad = 0x0100, kData = 0x0a59, kMaps = 0x1450, kStack = 0x9000, kBack = 0xfff0;
+constexpr std::size_t kMapsSize = 0x6d90;  ///< the maps' segment, to the next one
 constexpr std::size_t kCompared = 0x9f6b;  ///< the data segment's end
 
 struct Flat : oracle::Bus {
@@ -53,8 +55,8 @@ struct Original {
     // drawing only: a character's dots and two waits
     line.fill(' ');
     for (u16 routine : {0x2a9e, 0x2a2c, 0x2a14}) bus.ram[(kLoad << 4) + routine] = oracle::op::ret;
-    bus.ram[(kLoad << 4) + 0x0cfd] = oracle::op::ret;  // the flippers' shapes
   }
+  u8& maps(u16 at) { return bus.ram[(static_cast<u32>(kLoad + kMaps) << 4) + at]; }
   u8& data(u16 at) { return bus.ram[(static_cast<u32>(kLoad + kData) << 4) + at]; }
   void call(u16 routine) {
     cpu.s[oracle::Cpu::CS] = kLoad;
@@ -71,6 +73,98 @@ struct Original {
     }
   }
 };
+
+/// The files a table's maps are in.
+Bytes mapFile(const std::filesystem::path& dir, const char* name, int table) {
+  const auto bytes = file::readAll(dir / (std::string(name) + "." + (table ? "STW" : "IGN")));
+  return bytes ? *bytes : Bytes{};
+}
+
+/// The ball, a whole frame of play at a time (pd:0682): the ball, the nudge, the plunger and the
+/// rules, from a ball let go anywhere, with keys pressed at random. True where they differ.
+bool ballRun(const std::filesystem::path& dir, const Bytes& exe, int table, int seed, int frames, std::vector<bool>& reached) {
+  std::mt19937 rng(static_cast<unsigned>(seed));
+  auto below = [&](unsigned n) { return static_cast<unsigned>(rng() % n); };
+  Original pd(exe);
+  pd.cpu.coverage = &reached;
+  pd.cpu.coverageSegment = kLoad;
+  PdMemory mine = PdMemory::load(dir / "PD.EXE");
+  PdRules rules(mine);
+  PdPhysics ball(mine);
+  const Bytes lower = mapFile(dir, "TBLDETLO", table), upper = table ? mapFile(dir, "TBLDETHI", table) : Bytes{};
+  const std::size_t header = rd16le(exe, 8) * 16u;
+  ball.load(ByteView(exe).subspan(header + kMaps * 16u, kMapsSize), lower, upper);
+  for (std::size_t i = 0; i < kMapsSize; ++i) pd.maps(static_cast<u16>(i)) = ball.maps()[i];
+  rules.setup(table);
+  ball.setup(table);
+  pd.data(at::tableNumber) = static_cast<u8>(table);
+  pd.call(table == 0 ? 0x07a9 : 0x0901);
+  pd.call(0x0e08);
+  for (u16 i : {0x6563, 0x6564, 0x9c14, 0x64de, 0x64df, 0x64e0, 0x64e1, 0x64e2}) pd.data(i) = mine.data[i];
+  pd.call(0x1dba);
+  pd.cpu.r[oracle::Cpu::BX] = 0x80b3;
+  pd.call(0x1dda);
+  rules.resetBall();  // as a game starts (pd:0fe0)
+  pd.call(0x0fe0);
+
+  auto set = [&](u16 where, u16 v) {
+    mine.w(where, v);
+    pd.data(where) = static_cast<u8>(v);
+    pd.data(static_cast<u16>(where + 1)) = static_cast<u8>(v >> 8);
+  };
+  auto setByte = [&](u16 where, u8 v) { mine.b(where, v), pd.data(where) = v; };
+
+  for (int frame = 0; frame < frames; ++frame) {
+    if (frame % 700 == 0 || (mine.b(0x8f94) == 0xff)) {  // a ball let go somewhere
+      setByte(0x8f94, 0);
+      const unsigned where = below(4);
+      const unsigned x = where == 0 ? 304 : where == 1 ? 60 + below(180) : 16 + below(280);
+      const unsigned y = where == 0 ? 500 : where == 1 ? 440 + below(80) : 20 + below(480);
+      set(0x9c26, static_cast<u16>(below(1024))), set(0x9c27, static_cast<u16>(x * 4));
+      set(0x9c29, static_cast<u16>(below(1024))), set(0x9c2a, static_cast<u16>(y * 4));
+      // (the two overlap by a byte, as the program has them: the fraction after the place)
+      set(0x9c2e, static_cast<u16>(static_cast<int>(below(3000)) - 1500));
+      set(0x9c30, static_cast<u16>(static_cast<int>(below(3000)) - 1500));
+    }
+    // the keys, held for a while
+    const auto key = [&](u16 where, u8 bit, unsigned often) {
+      if (below(often) == 0) setByte(where, mine.b(where) ^ bit);
+    };
+    key(0x9b96, 0x04, 12), key(0x9b97, 0x40, 12), key(0x9b98, 0x02, 90), key(0x9b9b, 0x01, 50);
+    if (mine.b(0x8f6d) && below(60) == 0) setByte(0x8f6d, 0);  // a hole lets it go
+    if (mine.w(0x8f5f) == 9) set(0x8f5f, 5);
+    if (below(2000) == 0) setByte(0x8e93, mine.b(0x8e93) ? 0 : 0xff);  // tilted
+    if (mine.b(0x91c3) || mine.b(0x91c2))
+      if (below(20) == 0) set(0x91c2, 0), setByte(0x8f90, 0);
+    if (mine.b(0x8f61) && below(200) == 0) setByte(0x8f61, 0);
+    set(at::clock, static_cast<u16>(mine.w(at::clock) + 1));
+    for (u16 i : {0x8769, 0x876a}) pd.data(i) = 0xff, mine.data[i] = 0xff;
+
+    try {
+      ball.frame();
+      ball.nudge();
+      ball.plunger();
+      rules.frame();
+      while (rules.busy()) rules.frame();
+      pd.call(0x1115);
+      pd.call(0x11d3);
+      pd.call(0x131e);
+      pd.call(0x1476);
+    } catch (const std::exception& e) {
+      std::printf("ball seed %d frame %d: %s\n", seed, frame, e.what());
+      return true;
+    }
+    int differences = 0;
+    for (std::size_t i = 0; i < kCompared; ++i)
+      if (mine.data[i] != pd.data(static_cast<u16>(i)) && !pd.relocated.count(i))
+        if (differences++ < 12) std::printf("ball seed %d frame %d: [%04zx] ours %02x, PD.EXE %02x\n", seed, frame, i, mine.data[i], pd.data(static_cast<u16>(i)));
+    for (std::size_t i = 0; i < kMapsSize; ++i)
+      if (ball.maps()[i] != pd.maps(static_cast<u16>(i)))
+        if (differences++ < 16) std::printf("ball seed %d frame %d: map [%04zx] ours %02x, PD.EXE %02x\n", seed, frame, i, ball.maps()[i], pd.maps(static_cast<u16>(i)));
+    if (differences) return true;
+  }
+  return false;
+}
 
 }  // namespace
 
@@ -98,6 +192,7 @@ int main(int argc, char** argv) {
     pd.cpu.coverage = &reached;
     pd.cpu.coverageSegment = kLoad;
     PdMemory mine = PdMemory::load(path);
+    pd.bus.ram[(kLoad << 4) + 0x0cfd] = oracle::op::ret;  // the flippers' shapes are the ball's
     PdRules rules(mine);
     rules.setup(table);
     pd.data(at::tableNumber) = static_cast<u8>(table);
@@ -225,10 +320,15 @@ int main(int argc, char** argv) {
     bad += failed ? 1 : 0;
   }
 
+  int balls = 0, ballSteps = 0;
+  std::vector<bool> ran(0x10000);
+  for (int seed = 1; seed <= seeds; ++seed) balls += ballRun(argv[1], *exe, table, seed, frames, ran) ? 1 : 0;
+  for (std::size_t i = 0x1a8e; i < 0x28bd; ++i) ballSteps += ran[i];
+  std::printf("%d of %d seeds differ with the ball moving (%d of its instructions reached)\n", balls, seeds, ballSteps);
   std::printf("%d of %d seeds differ\nhandlers met:", bad, seeds);
   for (u16 h : handlers) std::printf(" %04x", h);
   int steps = 0;
   for (std::size_t i = 0x2c17; i < 0x4190; ++i) steps += reached[i];
   std::printf("\nrule instructions of PD.EXE reached: %d\nlocked balls given back: %d\n", steps, released);
-  return bad ? 1 : 0;
+  return bad || balls ? 1 : 0;
 }

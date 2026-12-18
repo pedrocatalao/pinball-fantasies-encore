@@ -125,12 +125,7 @@ void PdRules::resetBall() {
   m.w(0x9bf0, 0);
   standTargetsUp(m.w(0x8976));
   standTargetsUp(m.w(0x8978));
-  // the ball at its start (pd:1b23, which runs on into pd:1b57)
-  for (const auto& [from, to] : {std::pair<u16, u16>{0x91b6, 0x9c26}, {0x91ba, 0x9c29}}) {
-    const auto start = static_cast<std::int32_t>(m.w(from) | (static_cast<u32>(m.w(static_cast<u16>(from + 2))) << 16)) >> 3;
-    m.w(to, static_cast<u16>(start));
-    m.b(static_cast<u16>(to + 2), static_cast<u8>(start >> 16));
-  }
+  toStart();  // (which runs on into pd:1b57)
   newBall();
   lampsOffPlayer();
   resetObjects();
@@ -138,6 +133,14 @@ void PdRules::resetBall() {
   stopTimers();
   if (m.b(at::tableNumber) == 1) pushEvent(0x0de2);  // (Steel Wheel's own at a new ball: pd:42fb)
   lampsOfPlayer();
+}
+
+void PdRules::toStart() {
+  for (const auto& [from, to] : {std::pair<u16, u16>{0x91b6, 0x9c26}, {0x91ba, 0x9c29}}) {
+    const auto start = static_cast<std::int32_t>(m.w(from) | (static_cast<u32>(m.w(static_cast<u16>(from + 2))) << 16)) >> 3;
+    m.w(to, static_cast<u16>(start));
+    m.b(static_cast<u16>(to + 2), static_cast<u8>(start >> 16));
+  }
 }
 
 void PdRules::standTargetsUp(u16 rects) {

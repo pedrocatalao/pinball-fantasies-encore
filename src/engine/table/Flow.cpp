@@ -37,7 +37,7 @@ void Flow::serve() {
   restorePlayer();
   afterRestore();
   B(at::ballHidden) = kSet;
-  placeBall(kw(at::serveXInsn, 4), kw(at::serveYInsn, 4));
+  parkBall();
   lostParked_ = false;
   W(at::lookAtSoft) = kNone;
   if (B(at::playersMayJoin) != kSet) serveMusic();
@@ -93,8 +93,7 @@ void Flow::bindFlow() {
   });
   bind(at::issueBallReleaseTimer, [this] {  // the ball appears at the top of the lane, rolling right
     if (!countTo(A(at::issueBallReleaseCounter), 0x50)) return;
-    placeBall(kw(at::laneTopXInsn, 4), kw(at::laneTopYInsn, 4));
-    W(at::ballVx) = kw(at::laneTopVxInsn, 4);
+    releaseBall();
     B(at::ballHidden) = 0;
     W(at::lookAtSoft) = kNone;
     endTimer();

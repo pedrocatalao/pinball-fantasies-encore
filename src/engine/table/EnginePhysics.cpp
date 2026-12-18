@@ -46,6 +46,10 @@ constexpr int kAcrossRight1 = ballAngles::q1 | ballAngles::q4, kAcrossRight2 = b
 
 /// cs:87c0
 void Engine::physicsSteps() {
+  if (ownPhysics) {
+    if (B(at::inMidFrame) != kSet) ownPhysics();
+    return;
+  }
   if (CB(at::physicsBusy) == kSet) return;
   CB(at::physicsBusy) = kSet;
   const bool twice = !((B(at::keys) & B(at::inMidFrame)) & keyBits::oneStep);
@@ -389,9 +393,11 @@ void Engine::stampFlippers() {
 /// cs:59aa
 void Engine::afterSteps() {
   if (W(at::tiltCounter) != 0) --W(at::tiltCounter);
-  bumperEvent();
-  pickGravity();
-  changeLayer();
+  if (!ownPhysics) {
+    bumperEvent();
+    pickGravity();
+    changeLayer();
+  }
   if (B(at::ballLost) == kSet && B(at::betweenBalls) != kSet) {
     call(F(at::tableDrained));
     lostParked_ = true;

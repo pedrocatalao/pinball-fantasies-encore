@@ -739,7 +739,7 @@ void TableScreen::draw(Engine& e, u8* frame, const View& v, HdFrame* hd) const {
       }
   }
   // the ball, but for the dots of it that something on the table passes over (cs:95b0)
-  if (ball_.valid() && !hd) {
+  if (ball_.valid() && !hd && !e.ballUnseen()) {
     const u16 maps = e.S(at::coverGround);
     const u16 map = drawnOnRamps_ ? coverMap::ramps : coverMap::playfield;
     for (int y = 0; y < ball_.height; ++y)
@@ -774,7 +774,7 @@ void TableScreen::draw(Engine& e, u8* frame, const View& v, HdFrame* hd) const {
     // The ball goes last, so it passes in front of the flippers, and a faint trail of where it
     // has just been goes immediately before it. The trail follows the ball's own steps rather
     // than the frames, which is what makes it flow rather than step.
-    if (ball_.valid() && !waiting) {
+    if (ball_.valid() && !waiting && !e.ballUnseen()) {
       // (a ball in play is drawn lifted with a shaken table, as the original draws it: cs:4140)
       const float lift = e.B(at::ballHidden) == kSet ? 0.0f : static_cast<float>(e.W(at::nudgeLift).s());
       // Where the ball is to a 1024th of a dot, as the engine moves it, rather than the whole dot
