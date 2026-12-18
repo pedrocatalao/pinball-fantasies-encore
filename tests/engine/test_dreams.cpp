@@ -22,7 +22,7 @@ TEST(dreams_plunger_sends_the_ball_into_play) {
   const auto prg = file::readAll(test::gameDir() / "TABLE1.PRG");
   const auto module = file::readAll(test::gameDir() / "TABLE1.MOD");
   if (!dreams || !prg || !module) return;
-  for (int table = 0; table < 3; ++table) {
+  for (int table = 0; table < 4; ++table) {
     const DreamsData data = DreamsData::load(dreams, table);
     TableGame::Setup setup;
     setup.dreams = &data;
@@ -61,12 +61,14 @@ TEST(dreams_games_score_and_come_to_an_end) {
   const auto prg = file::readAll(test::gameDir() / "TABLE1.PRG");
   const auto module = file::readAll(test::gameDir() / "TABLE1.MOD");
   if (!dreams || !prg || !module) return;
-  for (int table = 0; table < 3; ++table) {
+  for (int table = 0; table < 4; ++table) {
     const DreamsData data = DreamsData::load(dreams, table);
     int ended = 0;
     long long best = 0;
     Feel felt;  // all that the hands were told, over the games
-    for (unsigned seed = 1; seed <= 4; ++seed) {
+    // (Nightmare's bumpers are high up: a player at random reaches them in a dozen games, not in four)
+    const unsigned games = table == 3 ? 12 : 4;
+    for (unsigned seed = 1; seed <= games; ++seed) {
       TableGame::Setup setup;
       setup.dreams = &data;
       setup.picture = false;
@@ -103,7 +105,7 @@ TEST(dreams_games_score_and_come_to_an_end) {
       CHECK(game.failure().empty());
       best = std::max(best, score);
     }
-    CHECK_EQ(ended, 4);
+    CHECK_EQ(ended, static_cast<int>(games));
     CHECK(best > 0);
     // the controller shakes for all of it, not only for the flippers
     std::printf("  felt: bumper %d sling %d flipper %d launch %d nudge %d drain %d\n", felt.bumper, felt.sling, felt.flipper, felt.launch, felt.nudge, felt.drain);

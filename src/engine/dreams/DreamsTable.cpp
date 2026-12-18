@@ -108,6 +108,7 @@ DreamsTable::DreamsTable(ByteView prg, const DreamsData& data)
     *memory_ = start_;
     rules_ = std::make_unique<dreams::PdRules>(*memory_);
     rules_->setup(table_);
+    rules_->newGame();
     ball_ = std::make_unique<dreams::PdPhysics>(*memory_);
     ball_->load(data_.mapSegment(), data_.lowerMap(), data_.upperMap());
     ball_->setup(table_);

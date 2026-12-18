@@ -58,7 +58,7 @@ PdMemory PdMemory::load(const std::filesystem::path& exe) {
 }
 
 void PdRules::setup(int table) {
-  // pd:07a9, pd:0901 and pd:0a59, the tables' lists (Beat Box's has a word more)
+  // pd:07a9, pd:0901, pd:0a59 and pd:0bb7, the tables' lists (Beat Box's has a word more; Nightmare's has not the four at 8998)
   struct Words { u16 to, value; };
   static constexpr Words kIgnition[55] = {
       {0x91bf, 0x1ea8}, {0x8e98, 0x1f68}, {0x8e9a, 0x201f}, {0x8e96, 0x003d}, {0x91c2, 0x0000}, {0x8e8a, 0x000a},
@@ -96,14 +96,26 @@ void PdRules::setup(int table) {
       {0x91b6, 0xc000}, {0x91bc, 0x003b}, {0x91ba, 0x0000}, {0x91c9, 0x000a}, {0x91ef, 0x0014}, {0x7cca, 0x7d30},
       {0x9c22, 0x0127}, {0x9c24, 0x004e},
   };
-  if (table < 0 || table > 2) throw DataError("that Dreams table is not ported");
+  static constexpr Words kNightmare[] = {
+      {0x91bf, 0x249c}, {0x8e98, 0x255c}, {0x8e9a, 0x2616}, {0x8e96, 0x003e}, {0x91c2, 0x0000}, {0x8e8a, 0x000a},
+      {0x9c19, 0x4ade}, {0x896a, 0x4afc}, {0x8972, 0x4b0c}, {0x8974, 0x4b1c}, {0x8976, 0x4b68}, {0x8978, 0x4b86},
+      {0x897a, 0x4b22}, {0x897c, 0x4b40}, {0x897e, 0x4b4a}, {0x8980, 0x4b5e}, {0x8982, 0x4b90}, {0x8984, 0x4bc0},
+      {0x8986, 0x45b2}, {0x8988, 0x4bc4}, {0x898a, 0x4bc6}, {0x898c, 0x47a0}, {0x898e, 0x47aa}, {0x8990, 0x4bd0},
+      {0x8992, 0x4be2}, {0x8994, 0x4c46}, {0x8996, 0x4c56}, {0x89a0, 0x3234}, {0x89a2, 0x7a7f}, {0x89a4, 0x79d7},
+      {0x89a6, 0x79d7}, {0x89a8, 0x79ec}, {0x896c, 0x7abe}, {0x896e, 0x7ad3}, {0x8970, 0x7ae8}, {0x89aa, 0x7bc7},
+      {0x89ac, 0x7bf1}, {0x89ae, 0x7bdc}, {0x89b0, 0x7c06}, {0x89b2, 0x7c1b}, {0x89b4, 0x29ca}, {0x89b6, 0x2a00},
+      {0x8e94, 0x0109}, {0x91b8, 0x0026}, {0x91b6, 0xc000}, {0x91bc, 0x003b}, {0x91ba, 0x0000}, {0x91c9, 0x000a},
+      {0x91ef, 0x0014}, {0x7cca, 0x7d30}, {0x9c22, 0x0129}, {0x9c24, 0x004f},
+  };
+  if (table < 0 || table > 3) throw DataError("that Dreams table is not ported");
   m.b(at::tableNumber, static_cast<u8>(table));
   const auto put = [&](const auto& words) {
     for (const auto& [to, value] : words) m.w(to, value);
   };
   if (table == 0) put(kIgnition);
   else if (table == 1) put(kSteelWheel);
-  else put(kBeatBox);
+  else if (table == 2) put(kBeatBox);
+  else put(kNightmare);
 
   // pd:0e08, the lamps: each record its number, and every colour its unlit one
   const u16 count = m.w(at::lampCount);
@@ -119,6 +131,10 @@ void PdRules::setup(int table) {
   m.b(at::mapEvent, 0xff);
   m.b(at::playerCount, 1);
   setPlayer(0);
+}
+
+void PdRules::newGame() {
+  if (m.b(at::tableNumber) == 3) m.b(0x3068 + 0x22, 0xff);  // pd:4338: Nightmare's own object, armed for all
 }
 
 void PdRules::setLevel(bool upper) {
@@ -151,6 +167,10 @@ void PdRules::resetBall() {
   pickRandomLamp();
   stopTimers();
   if (m.b(at::tableNumber) == 1) pushEvent(0x0de2);  // (Steel Wheel's own at a new ball: pd:42fb)
+  if (m.b(at::tableNumber) == 3) {  // (and Nightmare's, which is then off for this player)
+    pushEvent(0x2992);
+    m.b(0x2d8e + 0x22, m.b(0x2d8e + 0x22) & static_cast<u8>(~bit()));
+  }
   lampsOfPlayer();
 }
 
@@ -413,7 +433,16 @@ void PdRules::display() {
   if (m.b(at::ballHeld) == 0) {  // a hurry-up counts up, and is shown over the lesser messages
     const u16 hurry = m.w(0x89a0);
     if (m.b(static_cast<u16>(hurry + 0x22)) & bit()) {
-      addBcd(0x652f, 0x6537);
+      if (m.b(at::tableNumber) == 3) {  // Nightmare's counts down, and ends below nought (pd:4272)
+        unsigned borrow = 0;
+        for (u16 i = 0; i < 6; ++i) m.b(0x652f + i, bcdSubtract(m.b(0x652f + i), m.b(0x6537 + i), borrow));
+        if (m.b(0x6534) & 0x80) {
+          m.b(0x876a, 0);
+          m.b(static_cast<u16>(hurry + 0x22), m.b(static_cast<u16>(hurry + 0x22)) & static_cast<u8>(~bit()));
+        }
+      } else {
+        addBcd(0x652f, 0x6537);
+      }
       if (m.b(0x8f90) < 0x64) {
         m.w(0x91c2, 0);
         m.b(0x8f90, 0);

@@ -26,7 +26,7 @@ constexpr std::size_t kHeader = 1024, kPaletteSegment = 0x70c * 16, kTitlePalett
 /// places at 3a2 (from its third word), the main tunes a byte each at 3ba, and the effects'
 /// period at 4baf.
 constexpr std::size_t kSoundSegment = 0x1c0d * 16, kJingleList = 0x3ae, kEffectList = 0x4ba7, kTuneList = 0x3a2 + 2 * 2,
-                      kMainTune = 0x3ba, kEffectPeriod = 0x4baf, kSoundSize = 0x4c00;
+                      kMainTune = 0x3ba, kEffectPeriod = 0x4baf, kSoundSize = 0x4c10;
 /// PDTIT.VGA: 320 by 200, a byte a dot, with 240 colours in PD.EXE (pd:496f). Ignition's banner is
 /// its first rows.
 constexpr int kTitleWidth = 320, kTitleRows = 200, kBannerRows = 44, kBannerStep = 45, kTitleColours = 240;
@@ -77,12 +77,13 @@ struct Layout {
 };
 
 const Layout& layoutOf(int table) {
-  static const Layout layouts[3] = {
+  static const Layout layouts[4] = {
       {"IGN", 0x1ea8, 125, 0x1265c, {89, 200}, 460, false},
       {"STW", 0x20d6, 110, 0x126c0, {92, 204}, 471, true},
       {"BBX", 0x22aa, 115, 0x126c0, {91, 203}, 470, true},  // (the pivots measured against the picture)
+      {"NTM", 0x249c, 126, 0x126c0, {92, 204}, 471, true},  // (Steel Wheel's pivots, to be judged in play)
   };
-  if (table < 0 || table > 2) throw DataError("that Dreams table is not ported");
+  if (table < 0 || table > 3) throw DataError("that Dreams table is not ported");
   return layouts[table];
 }
 

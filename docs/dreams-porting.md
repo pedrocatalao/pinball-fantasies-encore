@@ -1,6 +1,6 @@
 # Porting another Pinball Dreams table
 
-What porting Ignition and Steel Wheel taught, for Beat Box and Nightmare. What the tables do now
+What porting the four tables taught, for anything like them. What the tables do now
 is in `dreams.md`. Add to this as each table goes in.
 
 Addresses are PD.EXE's (1993 DOS release). Data is segment `0a59`, colours `070c`, sound
@@ -57,16 +57,16 @@ The set-up routines (`pd:07a9` onwards) write the same 55 words for each table, 
 two of them gives the numbers: the palette's place (the word at `91bf`), its colours past 64
 (`8e96`), and the flippers' places (`7cca`, an address in the data segment).
 
-| | Ignition | Steel Wheel | Beat Box |
-|---|---|---|---|
-| palette, in segment `070c` | `1ea8`, 125 colours | `20d6`, 110 | `22aa`, 115 |
-| flippers' places, in the file | `1265c` | `126c0` | `126c0` |
-| flippers turn about | 89 and 200, 460 | 92 and 204, 471 | 91 and 203, 470 (judged from the picture) |
-| ramps | none | two | yes |
-| mirror, flippers' depth (`9c22`, `9c24`) | `121`, `4c` | `129`, `4f` | `127`, `4e` |
-| shape heights | `80bf` | `80e1` | `80e1` |
+| | Ignition | Steel Wheel | Beat Box | Nightmare |
+|---|---|---|---|---|
+| palette, in segment `070c` | `1ea8`, 125 colours | `20d6`, 110 | `22aa`, 115 | `249c`, 126 |
+| flippers' places, in the file | `1265c` | `126c0` | `126c0` | `126c0` |
+| flippers turn about | 89 and 200, 460 | 92 and 204, 471 | 91 and 203, 470 (judged from the picture) | 92 and 204, 471 (Steel Wheel's: to be judged in play) |
+| ramps | none | two | yes | yes |
+| mirror, flippers' depth (`9c22`, `9c24`) | `121`, `4c` | `129`, `4f` | `127`, `4e` | `129`, `4f` |
+| shape heights | `80bf` | `80e1` | `80e1` | `80e1` |
 
-`--dreams <dir> --dreams-table 2` goes straight to Steel Wheel, `3` to Beat Box.
+`--dreams <dir> --dreams-table 2` goes straight to Steel Wheel, `3` to Beat Box, `4` to Nightmare.
 
 **Ramps** need nothing: the ball goes up and down by the maps' own lines. Picture colours from
 128 stand over a ball below (`cover_`).
@@ -126,7 +126,7 @@ flippers: read the program's start-up for what runs once.
 
     cmake --build build -j
     ENCORE_DATA=<FANTASY> ENCORE_DREAMS=<DREAMS> ctest --test-dir build
-    ./build/encore-oracle-dreams <DREAMS> 8 10000 2    # minutes; the last is the table
+    ./build/encore-oracle-dreams <DREAMS> 8 10000 2    # minutes; the last is the table, 1 to 4
 
 The one-off harnesses used for traces and screenshots of the matrix were temporary and are not
 kept. If the second table needs them again, they belong in `tools/`.
@@ -142,3 +142,22 @@ What it needed beyond the table of numbers above:
 - the referee: 3 seeds of 3000 frames showed the missing text at once (`75ae` to `75b5`).
 - the flippers' pivots are not read from PD.EXE; they were set to where the lane guides end in the
   picture. Check them in play.
+
+## Nightmare (table 3 in PD.EXE; 4 on the command line)
+
+What it needed beyond the table of numbers above:
+
+- its set-up list (`pd:0bb7`) has the 55 words but leaves out the four at `8998` that Ignition and
+  Beat Box write, as the listing shows; the first sound-list pointers end past the old `4c00` limit
+  in `DreamsData.cpp`, so that was raised.
+- the rules differ in four places, each `table == 3` in PD.EXE: the hurry-up counts down and ends
+  below nought (`pd:2c96`, `pd:4272`); a ball event runs at each new ball, with its object then
+  off for the player (`pd:431d`: `2992`, `2d8e`); an object at `3068` is armed for all at a new
+  game (`pd:4338`, `PdRules::newGame`); and the roulette's last prize is 40h, not 32h
+  (`pd:3ed9`). The fourth jackpot text is shared with Beat Box.
+- the referee's two places that call a set-up routine (the ball's and the rules') must both be
+  given the new table's: one was missed and every frame-0 byte of the objects differed.
+- the referee: 3 seeds of 3000 frames, no difference, with the ball moving (1396 of its instructions)
+  and in the rules (1387).
+- random play seldom reaches its bumpers: the test plays twelve games on it, not four.
+- the flippers' pivots are Steel Wheel's, not read from PD.EXE. Check them in play.

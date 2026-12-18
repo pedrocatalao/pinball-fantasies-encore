@@ -59,6 +59,7 @@ class PdRules {
   /// The table's lists and lamps (pd:07a9 or 0901, and pd:0e08), and the first player. The
   /// table is PD.EXE's number: 0 Ignition, 1 Steel Wheel.
   void setup(int table = 0);
+  void newGame();  ///< what a table does at the start of a game beyond its set-up (pd:4338)
   /// The ball gone up onto the ramps or come down, which have their own things to hit (pd:2183).
   void setLevel(bool upper);
   /// Whose turn it is, from 0.

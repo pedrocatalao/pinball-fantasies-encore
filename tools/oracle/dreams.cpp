@@ -76,7 +76,7 @@ struct Original {
 
 /// The files a table's maps are in.
 Bytes mapFile(const std::filesystem::path& dir, const char* name, int table) {
-  const auto bytes = file::readAll(dir / (std::string(name) + "." + (table == 0 ? "IGN" : table == 1 ? "STW" : "BBX")));
+  const auto bytes = file::readAll(dir / (std::string(name) + "." + (table == 0 ? "IGN" : table == 1 ? "STW" : table == 2 ? "BBX" : "NTM")));
   return bytes ? *bytes : Bytes{};
 }
 
@@ -98,7 +98,7 @@ bool ballRun(const std::filesystem::path& dir, const Bytes& exe, int table, int 
   rules.setup(table);
   ball.setup(table);
   pd.data(at::tableNumber) = static_cast<u8>(table);
-  pd.call(table == 0 ? 0x07a9 : table == 1 ? 0x0901 : 0x0a59);
+  pd.call(table == 0 ? 0x07a9 : table == 1 ? 0x0901 : table == 2 ? 0x0a59 : 0x0bb7);
   pd.call(0x0e08);
   for (u16 i : {0x6563, 0x6564, 0x9c14, 0x64de, 0x64df, 0x64e0, 0x64e1, 0x64e2}) pd.data(i) = mine.data[i];
   pd.call(0x1dba);
@@ -196,7 +196,7 @@ int main(int argc, char** argv) {
     PdRules rules(mine);
     rules.setup(table);
     pd.data(at::tableNumber) = static_cast<u8>(table);
-    pd.call(table == 0 ? 0x07a9 : table == 1 ? 0x0901 : 0x0a59);
+    pd.call(table == 0 ? 0x07a9 : table == 1 ? 0x0901 : table == 2 ? 0x0a59 : 0x0bb7);
     pd.call(0x0e08);
     for (u16 i : {0x6563, 0x6564, 0x9c14, 0x64de, 0x64df, 0x64e0, 0x64e1, 0x64e2}) pd.data(i) = mine.data[i];
 
