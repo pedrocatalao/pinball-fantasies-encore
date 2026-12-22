@@ -6,8 +6,6 @@ name: Verify scores
 # The server starts it as soon as a game arrives; the schedule catches whatever that missed.
 # Off the hour (:03, :13, ...), when GitHub is less busy and less likely to run it late or skip it.
 on:
-  schedule:
-    - cron: "3-59/10 * * * *"
   workflow_dispatch:
 
 permissions:
