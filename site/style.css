@@ -470,8 +470,8 @@ code, .kbd {
   font-size: inherit;
   top: 0.62em;  /* (the middle of the name's line, the stars below it or not) */
   transform: translate(-6px, -50%);  /* (slid out to the left, until shown) */
-  width: 15px;
-  height: 15px;
+  width: 0.55em;
+  height: 0.55em;
   padding: 0;
   background: none;
   border: none;
@@ -485,13 +485,14 @@ code, .kbd {
   transform: translate(0, -50%);
   transition: transform 0.2s ease-out;
 }
-/* its dots, coming and going one at a time in no order (a dissolve) */
+/* its dots, as big as the name's and a touch further apart, coming
+   and going one at a time in no order (a dissolve) */
 .board .feed i {
   position: absolute;
-  left: calc(var(--x) * 1.5px - 1px);
-  top: calc(var(--y) * 1.5px - 1px);
-  width: 2px;
-  height: 2px;
+  left: calc(var(--x) * 0.055em - 0.045em);
+  top: calc(var(--y) * 0.055em - 0.045em);
+  width: 0.09em;
+  height: 0.09em;
   background: var(--amber);
   opacity: 0;
   transition: opacity 0s calc((12 - var(--n)) * 15ms);
@@ -501,14 +502,14 @@ code, .kbd {
 /* the bell in the line under the boards that tells of it */
 .bell {
   display: inline-block;
-  width: 15px;
-  height: 15px;
+  width: 12.1px;  /* (the same dots as the board's bell, at the names' 22px) */
+  height: 12.1px;
   background: var(--amber);
   -webkit-mask: var(--bell) center / contain no-repeat;
   mask: var(--bell) center / contain no-repeat;
-  --bell: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Crect x='4.33' y='0.33' width='1.33' height='1.33'/%3E%3Crect x='2.33' y='2.33' width='1.33' height='1.33'/%3E%3Crect x='4.33' y='2.33' width='1.33' height='1.33'/%3E%3Crect x='6.33' y='2.33' width='1.33' height='1.33'/%3E%3Crect x='2.33' y='4.33' width='1.33' height='1.33'/%3E%3Crect x='4.33' y='4.33' width='1.33' height='1.33'/%3E%3Crect x='6.33' y='4.33' width='1.33' height='1.33'/%3E%3Crect x='0.33' y='6.33' width='1.33' height='1.33'/%3E%3Crect x='2.33' y='6.33' width='1.33' height='1.33'/%3E%3Crect x='4.33' y='6.33' width='1.33' height='1.33'/%3E%3Crect x='6.33' y='6.33' width='1.33' height='1.33'/%3E%3Crect x='8.33' y='6.33' width='1.33' height='1.33'/%3E%3Crect x='4.33' y='8.33' width='1.33' height='1.33'/%3E%3C/svg%3E");
+  --bell: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Crect x='4.18' y='0.18' width='1.64' height='1.64'/%3E%3Crect x='2.18' y='2.18' width='1.64' height='1.64'/%3E%3Crect x='4.18' y='2.18' width='1.64' height='1.64'/%3E%3Crect x='6.18' y='2.18' width='1.64' height='1.64'/%3E%3Crect x='2.18' y='4.18' width='1.64' height='1.64'/%3E%3Crect x='4.18' y='4.18' width='1.64' height='1.64'/%3E%3Crect x='6.18' y='4.18' width='1.64' height='1.64'/%3E%3Crect x='0.18' y='6.18' width='1.64' height='1.64'/%3E%3Crect x='2.18' y='6.18' width='1.64' height='1.64'/%3E%3Crect x='4.18' y='6.18' width='1.64' height='1.64'/%3E%3Crect x='6.18' y='6.18' width='1.64' height='1.64'/%3E%3Crect x='8.18' y='6.18' width='1.64' height='1.64'/%3E%3Crect x='4.18' y='8.18' width='1.64' height='1.64'/%3E%3C/svg%3E");
 }
-.how .bell { vertical-align: -2px; filter: drop-shadow(0 0 3px rgba(255, 140, 30, 0.55)); }
+.how .bell { vertical-align: -1px; filter: drop-shadow(0 0 3px rgba(255, 140, 30, 0.55)); }
 
 .board-empty { font-size: 26px; text-align: center; margin: 28px 0; }
 /* Under a board longer than its first ten: the rest, or back to ten. */
