@@ -747,4 +747,18 @@ void Engine::bindDisplay() {
   });
 }
 
+void Engine::previewInitial(u8 letter, const std::function<void()>& draw) {
+  const std::vector<u8> memory = this->memory();
+  const auto video = video_;
+  // the best score's line as it is drawn while the initials are typed, the letter in the next one's place
+  B(at::highScoreInitials, static_cast<u16>(3 - CW(at::highScoreLetters))) = letter;
+  setFont(font::h13);
+  W(at::glyphRowsCut) = 0;
+  W(at::glyphFirstRow) = 0;
+  drawText(A(at::textHighScore), display::line);
+  draw();
+  this->memory() = memory;
+  video_ = video;
+}
+
 }  // namespace encore

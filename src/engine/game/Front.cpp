@@ -1008,7 +1008,9 @@ Front::Task Front::optionsMenu() {
   fontAt_ = 0;
   text(0x0e, optionsPages_[static_cast<std::size_t>(optionsShown_)].data());
 
+  inOptions_ = true;
   co_await chooseOptions();
+  inOptions_ = false;
 
   scrollerText_ = code::leftTextMenu;
   co_await nextFrame();
@@ -1210,6 +1212,27 @@ Front::Task Front::main() {
 // ---------------------------------------------------------------------------------------
 // the screen
 // ---------------------------------------------------------------------------------------
+bool Front::pickShown() const {
+  const bool still = (start_ == 0 || start_ == kPage1) && shownWidth_ >= kWidth && bannerTop_[0];
+  const bool pairUp = tall() || picked_ / 2 == (const_cast<Front*>(this)->dsw(var::tablePair) == kPair34 ? 1 : 0);
+  return picked_ >= 0 && mode_ == Mode::Planar240 && showing_ == Showing::Banners && still && pairUp;
+}
+
+void Front::pick(int by) {
+  const int first = tall() || dsw(var::tablePair) != kPair34 ? 0 : 2;  // the first banner up
+  if (!pickShown()) {
+    picked_ = picked_ < 0 ? first : tall() ? picked_ : first + picked_ % 2;
+    return;
+  }
+  picked_ = (picked_ + by + 4) % 4;
+  if (!tall() && picked_ / 2 != first / 2) key(Key::Enter, true);  // the other two come up
+}
+
+void Front::playPicked() {
+  if (pickShown()) key(static_cast<Key>(static_cast<int>(Key::F1) + picked_), true);
+  else pick(0);
+}
+
 void Front::draw(u8* frame, Rgb* colours, HdFrame* hd) const {
   if (hd) {
     hd->reset(kWidth, height());
@@ -1241,6 +1264,18 @@ void Front::draw(u8* frame, Rgb* colours, HdFrame* hd) const {
         colours[0x40 + t * 16 + i] = Rgb{part(0), part(1), part(2)};
       }
     }
+  }
+  if (pickShown()) {  // the frame round the table a controller has chosen, in a colour the menu has spare
+    static constexpr int kBanner[4] = {12, 132, 252, 372};  // (as drawTallMenu has them)
+    const int top = 2 * (tall() ? kBanner[picked_] : picked_ % 2 ? 135 : 10);
+    for (int y = top; y < top + 190; ++y)
+      for (int x = 160; x < 600; ++x) {
+        if (y >= top + 4 && y < top + 186 && x >= 164 && x < 596) continue;
+        const auto at = static_cast<std::size_t>(y) * kWidth + static_cast<std::size_t>(x);
+        frame[at] = 0xff;
+        if (hd) hd->map[at] = HdPixel{};
+      }
+    colours[0xff] = Rgb{static_cast<u8>(0xff * level_), static_cast<u8>(0xe0 * level_), static_cast<u8>(0x40 * level_)};
   }
 }
 

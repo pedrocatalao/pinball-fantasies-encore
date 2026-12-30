@@ -2,6 +2,7 @@
 // The engine the four tables share, written again routine by routine from Party Land's
 // program (docs/own-engine.md). A comment "cs:1234" is where the routine is in TABLE1.PRG.
 #include <array>
+#include <functional>
 #include <optional>
 #include <random>
 #include <string_view>
@@ -365,6 +366,13 @@ class Engine : public Program {
   /// The game is paused (the original then waits for a key and does nothing else).
   bool isPaused() const { return pause_ != Pause::No; }
   bool asksToQuit() const { return pause_ == Pause::YesOrNo; }
+  /// What has happened for a controller's motors to give, as it happens: whoever shakes them
+  /// takes it (TableGame::takeFelt). The game itself never reads it.
+  static constexpr u8 feltKick = 1, feltFlipper = 2, feltLaunch = 4, feltNudge = 8, feltTilt = 16;
+  u8 felt = 0;
+  /// `draw`, with `letter` shown where the next initial of a best score goes, and then
+  /// everything as it was: the table has the letter only once it is typed.
+  void previewInitial(u8 letter, const std::function<void()>& draw);
   /// A line on the display, in the letters the pause is told in: capitals, digits and
   /// spaces, and \ and ] for brackets. What the display showed is not kept: for while the
   /// game is paused, which keeps it and puts it back.

@@ -20,6 +20,7 @@
 #include "gfx/Renderer.h"
 #include "engine/game/Front.h"
 #include "platform/AudioDevice.h"
+#include "platform/Gamepad.h"
 #include "platform/Window.h"
 #include "core/Keys.h"
 #include "engine/game/TableGame.h"
@@ -83,8 +84,10 @@ class App {
   void endClip();
   void newGame();
   void saveRecording();
-  bool windowEvent(const SDL_Event& e);
+  bool windowEvent(SDL_Event& e);
   void handleKey(const SDL_Event& e);
+  /// The key a controller's button stands for on the screen shown (an SDL_Keycode; 0 for none).
+  u32 padKey(Pad button);
   /// The frame's size, and how many of its last rows are a table's dot display (0: none).
   void resizeFrame(int width, int height, double pixelAspect, int displayRows = 0);
   void setCrt(bool on);
@@ -111,6 +114,8 @@ class App {
   Window window_;
   Renderer renderer_;
   AudioDevice audio_;
+  Gamepads pads_;
+  u8 letter_ = 0;  ///< the letter a controller offers for the next initial; 0 before it does
   Framebuffer frame_;
   AskFont askFont_;  ///< the letters for the screens shown before the game
   Palette palette_;

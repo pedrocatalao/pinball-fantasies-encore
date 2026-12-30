@@ -11,6 +11,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/Keys.h"
@@ -85,6 +86,10 @@ class TableGame {
   bool askingOnline() const { return asking_; }
   /// Initials are being typed for a best score.
   bool askingName() const;
+  /// Whether to leave the table is asked: by the pause, or by a table waiting for a game.
+  bool askingQuit() const { return engine_->asksToQuit() || engine_->CB(at::quitAsked) == kSet; }
+  /// What has happened for a controller's motors since this was last asked (Engine::felt).
+  u8 takeFelt() { return std::exchange(engine_->felt, u8{0}); }
 
   /// The screen: 320 across and this many rows, each dot one of 256 colours.
   int screenHeight() const;
@@ -100,6 +105,7 @@ class TableGame {
   Cutout ballPicture() const { return screen_ ? screen_->ballPicture(*engine_) : Cutout{}; }
   bool ballTrail = true;
   bool dotMatrixTop = false;  ///< the display above the table (the viewer's choice, not the game's)
+  u8 offeredLetter = 0;  ///< a controller's letter for the next initial, only drawn; 0 for none
   /// Says something on the display, as the pause's options do when one is changed.
   void say(std::string_view text);
   /// The lamps as the game has them (0), all lit (1) or all out (2): for looking at the artwork.
