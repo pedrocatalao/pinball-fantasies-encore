@@ -7,6 +7,12 @@ namespace encore {
 using namespace show;
 
 Gameshow::Gameshow(ByteView prg) : Flow(prg, kTableIndex) {
+  // (amended) Two steel edges a dying ball can balance on, where a shake only lifts it and it
+  // settles back: at the top left, at (121,30), it is sent on to the left, over the edge and
+  // down the side, as a ball resting a few dots further left already goes; on the arch below
+  // the top, at (127,79), to the right, back into play.
+  traps_.push_back({117, 27, 125, 33, -128});
+  traps_.push_back({123, 76, 131, 82, 128});
   for (u16 i = 0; i < 4; ++i) maniaAt_[i] = b(static_cast<u16>(text::maniaAt + i));
   bindRules();
   bindSteps();

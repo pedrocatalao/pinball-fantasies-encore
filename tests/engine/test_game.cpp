@@ -282,6 +282,37 @@ TEST(a_ball_balanced_on_party_lands_top_edge_is_nudged_off) {
   CHECK(ball().first > 250);  // and two seconds after the nudge, well away down the right
 }
 
+// The same on Billion Dollar Gameshow: a ball that dies on the steel edge at the top left
+// balances there, and a nudge only lifted it. A game played by random keys where that happened
+// (tests/recordings/stuck): the ball is there before the nudge, and down the left side two
+// seconds after it.
+TEST(a_ball_balanced_on_gameshows_top_left_edge_is_nudged_off) {
+  if (!haveData()) return;
+  const auto data = file::readAll(std::filesystem::path(ENCORE_SOURCE_DIR) / "tests" / "recordings" / "stuck" /
+                                  "FANTASY-GAMESHOW-stuck-at-the-top-left.RPL");
+  const auto rec = data ? Recording::load(*data) : std::nullopt;
+  CHECK(rec.has_value());
+  if (!rec) return;
+  TableGame::Setup setup;
+  setup.options = rec->options;
+  setup.highScores = rec->highScores;
+  setup.seed = rec->seed;
+  setup.carry = rec->carry;
+  setup.picture = false;
+  TableGame t(read("TABLE3.PRG"), read("TABLE3.MOD"), rec->table, setup);
+  t.playBack(&*rec);
+  constexpr u32 kNudge = 2186;
+  std::size_t next = 0;
+  auto ball = [&] { return std::pair<int, int>{t.engine().W(at::ballX).s(), t.engine().W(at::ballY).s()}; };
+  for (u32 f = 0; f < kNudge + 120; ++f) {
+    for (; next < rec->events.size() && rec->events[next].frame == f; ++next)
+      if (rec->events[next].isKey()) t.key(rec->events[next].key(), rec->events[next].down());
+    t.frame();
+    if (f == kNudge - 10) CHECK((ball() == std::pair<int, int>{121, 30}));  // resting on the edge
+  }
+  CHECK(ball().first < 60 && ball().second > 150);  // and two seconds after the nudge, down the left side
+}
+
 // A flipper's replacement picture turns about the point its own artwork hinges on, which is
 // not always where the table has the ball bounce off it: the upper bats of Party Land and
 // Speed Devils are the lower bats' pictures, hinged several dots from there.
