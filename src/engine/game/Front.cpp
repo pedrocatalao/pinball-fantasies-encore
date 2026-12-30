@@ -97,14 +97,15 @@ constexpr u16 kFull = 0x49c0;    ///< original has a question this version does 
 constexpr u16 kTall = 0x49c8;    ///< the answer's place after it)
 constexpr u16 kOriginal = 0x49d0;
 constexpr u16 kRemaster = 0x49da;
-constexpr u16 kBalanced = 0x49e4;
+constexpr u16 kDos = 0x49e4;
 constexpr u16 kBottom = 0x49ee;  ///< (past the question's words too, which are not shown either)
 constexpr u16 kTop = 0x49f5;
 /// PORTABLE's words, all of eight letters, since a new word is written over the old to its own
 /// length: yes, no, and why it cannot be changed (PortableLock), or that changing it failed.
 constexpr u16 kYes = 0x49fc, kNo = 0x4a05, kReadOnly = 0x4a0e, kNoSpace = 0x4a17, kNotHere = 0x4a20, kMoveApp = 0x4a29,
               kError = 0x4a32;
-constexpr int kOptions = 10;     ///< the original's six, and ARTWORK, AUDIO, DOT MATRIX and PORTABLE
+constexpr u16 kAmiga = 0x4a3b;  ///< AUDIO MIX's third word, past PORTABLE's
+constexpr int kOptions = 10;     ///< the original's six, and ARTWORK, AUDIO MIX, DOT MATRIX and PORTABLE
 
 /// Places in the card's memory as the menu lays it out: rows of 80 bytes (640 dots).
 constexpr u16 kLatchByte = 0x13;  ///< a byte left empty: read, it fills the latches with nothing to copy
@@ -174,7 +175,7 @@ Front::Front(ByteView prg, ByteView module, const Config& config, int returningF
   std::memcpy(&ds(kTall), "TALL  ", 7);
   std::memcpy(&ds(kOriginal), "ORIGINAL", 9);
   std::memcpy(&ds(kRemaster), "REMASTER", 9);
-  std::memcpy(&ds(kBalanced), "BALANCED", 9);
+  std::memcpy(&ds(kDos), "DOS     ", 9);
   std::memcpy(&ds(kBottom), "BOTTOM", 7);
   std::memcpy(&ds(kTop), "TOP   ", 7);
   std::memcpy(&ds(kYes), "YES     ", 9);
@@ -184,6 +185,7 @@ Front::Front(ByteView prg, ByteView module, const Config& config, int returningF
   std::memcpy(&ds(kNotHere), "NOT HERE", 9);
   std::memcpy(&ds(kMoveApp), "MOVE APP", 9);
   std::memcpy(&ds(kError), "ERROR   ", 9);
+  std::memcpy(&ds(kAmiga), "AMIGA   ", 9);
   // the first page as the original has it, its six options, with a line to turn to the other
   // before saving; the other with a heading, this version's options and a line to turn back.
   // Each has twelve lines, an empty one a nought, as the page shows twelve and no more
@@ -199,7 +201,7 @@ Front::Front(ByteView prg, ByteView module, const Config& config, int returningF
   copy(firstPage, var::optionsSave, var::optionsTextEnd);  // saving, and an empty line
   for (const char c : std::string_view("MORE OPTIONS")) morePage.push_back(static_cast<u8>(c));
   morePage.insert(morePage.end(), {0, 0});
-  for (const char* label : {"  ARTWORK:", "  AUDIO:", "  DOT MATRIX:", "  PORTABLE:"}) addLine(morePage, label);
+  for (const char* label : {"  ARTWORK:", "  AUDIO MIX:", "  DOT MATRIX:", "  PORTABLE:"}) addLine(morePage, label);
   morePage.push_back(0);
   addLine(morePage, "  BACK");
   copy(morePage, var::optionsSave, var::optionsTextEnd);
@@ -241,9 +243,9 @@ void Front::writeOptionWord(int row) {
   for (u8* at = optionWord(row); ds(word) != 0; ++word, ++at) *at = ds(word);
 }
 
-void Front::setLooks(bool originalSound, bool originalPictures, bool dotMatrixTop, bool portable, PortableLock portableLock,
+void Front::setLooks(Mixing sound, bool originalPictures, bool dotMatrixTop, bool portable, PortableLock portableLock,
                      bool portableError) {
-  options_.originalSound = saved_.originalSound = originalSound;
+  options_.sound = saved_.sound = sound;
   options_.originalPictures = saved_.originalPictures = originalPictures;
   options_.dotMatrixTop = saved_.dotMatrixTop = dotMatrixTop;
   options_.portable = saved_.portable = portable;
@@ -829,7 +831,7 @@ void Front::optionText(int row, u16& words) {
     case 5: words = ds(var::mono) ? optionWords::mono : optionWords::color; break;
     // this version's two
     case 6: words = options_.originalPictures ? kOriginal : kRemaster; break;
-    case 7: words = options_.originalSound ? kOriginal : kBalanced; break;
+    case 7: words = options_.sound == Mixing::Original ? kDos : options_.sound == Mixing::Amiga ? kAmiga : kRemaster; break;
     case 8: words = options_.dotMatrixTop ? kTop : kBottom; break;
     default:
       words = portableError_                              ? kError
@@ -854,7 +856,7 @@ void Front::changeOption(int row) {
     case 4: ds(var::resolution) = ds(var::resolution) >= cfg::resolutionTall ? cfg::resolutionNormal : static_cast<u8>(ds(var::resolution) + 1); break;
     case 5: ds(var::mono) ^= 1; break;
     case 6: options_.originalPictures = !options_.originalPictures; break;
-    case 7: options_.originalSound = !options_.originalSound; break;
+    case 7: options_.sound = nextMixing(options_.sound); break;
     case 8: options_.dotMatrixTop = !options_.dotMatrixTop; break;
     // (not while it cannot be changed, or its last change is being shown to have failed)
     case 9: if (portableLock_ == PortableLock::None && !portableError_) options_.portable = !options_.portable; break;
@@ -1031,7 +1033,7 @@ Front::Task Front::optionsMenu() {
   showing_ = Showing::Banners;
   if (options_.balls != saved_.balls || options_.angle != saved_.angle || options_.scrollSpeed != saved_.scrollSpeed ||
       options_.resolution != saved_.resolution || options_.noMusic != saved_.noMusic || options_.mono != saved_.mono ||
-      options_.originalSound != saved_.originalSound || options_.originalPictures != saved_.originalPictures ||
+      options_.sound != saved_.sound || options_.originalPictures != saved_.originalPictures ||
       options_.dotMatrixTop != saved_.dotMatrixTop || options_.portable != saved_.portable) {
     saved_ = options_;
     action_.kind = Action::Kind::SaveOptions;

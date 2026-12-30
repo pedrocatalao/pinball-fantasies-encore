@@ -92,8 +92,8 @@ class App {
   void loadFlipperPictures(int table);
   std::filesystem::path hdPicturePath(const std::string& name) const;
   void setHd(bool on);
-  void setBalancedSound(bool on);
-  /// ARTWORK and AUDIO as they are now, into the options (which the menu shows) and every driver.
+  void setMixing(Mixing m);
+  /// ARTWORK and AUDIO MIX as they are now, into the options (which the menu shows) and every driver.
   void showLooks();
   void setBallTrail(bool on);
   void setDotMatrixTop(bool on);
@@ -120,7 +120,7 @@ class App {
   bool sharedFlipper_ = false;  ///< every flipper drawn from flipper.png (TableScreen::sharedFlipper)
   bool ballTrail_ = true;      ///< the fading ghosts behind the ball
   bool dotMatrixTop_ = false;  ///< the dot display above the table (the Amiga's place) rather than below
-  bool balancedSound_ = true;  ///< this version's mixing rather than the driver's (MusicDriver::setBalanced)
+  Mixing mixing_ = Mixing::Balanced;  ///< how the sound is mixed (MusicDriver::setMixing)
   bool portable_ = false;      ///< the game's things are in the program's folder (Options::portable)
   PortableLock portableLock_ = PortableLock::None;  ///< why PORTABLE cannot be changed now, if it cannot
   bool portableError_ = false; ///< the last change of it failed, which the options are yet to show

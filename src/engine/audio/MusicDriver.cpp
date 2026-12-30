@@ -39,8 +39,15 @@ constexpr int kTaps = 8, kPhaseBits = 10;
 constexpr float kNearest = 0.5f;
 /// How much of a channel is heard on its own side: 1 is the driver's, all of it.
 constexpr float kOwnSide = 0.85f;
+/// The Amiga's channels, each mostly on its own side and a little on the other: wholly on one
+/// side, as the Amiga itself, a tune can have its bass in one ear only.
+constexpr float kAmigaOwnSide = 0.8f;
 /// The balanced tone: so many decibels more below the bass's corner and above the treble's.
 constexpr double kBassDb = 3.0, kBassHz = 150.0, kTrebleDb = 3.0, kTrebleHz = 6000.0;
+/// The Amiga 500's filters after its sound chip, by the parts on its board: 360 ohms and
+/// 0.1 microfarads for the high notes (4421 Hz), 1390 ohms and 22 microfarads for the lowest
+/// (5.2 Hz). (Its other filter, the one the power light shows, is not heard here.)
+constexpr double kA500LowHz = 4420.97, kA500HighHz = 5.2;
 
 /// A shelving filter of the RBJ cookbook, slope 1: low or high, so many dB from a corner.
 void shelve(float& b0, float& b1, float& b2, float& a1, float& a2, bool low, double db, double hz, int rate) {
@@ -88,6 +95,9 @@ u16 big(ByteView b, std::size_t at) { return static_cast<u16>((b[at] << 8) | b[a
 MusicDriver::MusicDriver(int outputRate) : rate_(outputRate) {
   shelve(bass_.b0, bass_.b1, bass_.b2, bass_.a1, bass_.a2, true, kBassDb, kBassHz, rate_);
   shelve(treble_.b0, treble_.b1, treble_.b2, treble_.a1, treble_.a2, false, kTrebleDb, kTrebleHz, rate_);
+  constexpr double pi = 3.14159265358979323846;
+  a500Low_.g = static_cast<float>(1.0 - std::exp(-2 * pi * kA500LowHz / rate_));
+  a500High_.g = static_cast<float>(1.0 - std::exp(-2 * pi * kA500HighHz / rate_));
 }
 
 float MusicDriver::Shelf::run(float x, int side) {
@@ -100,6 +110,14 @@ void MusicDriver::tone(float* out, std::size_t frames) {
   for (std::size_t i = 0; i < frames * 2; ++i) {
     const int side = static_cast<int>(i & 1);
     out[i] = treble_.run(bass_.run(out[i], side), side);
+  }
+}
+
+void MusicDriver::a500(float* out, std::size_t frames) {
+  for (std::size_t i = 0; i < frames * 2; ++i) {
+    const int side = static_cast<int>(i & 1);
+    const float low = a500Low_.run(out[i], side);
+    out[i] = low - a500High_.run(low, side);
   }
 }
 
@@ -269,7 +287,7 @@ void MusicDriver::startEffect(const Asked& a) {
       }
       if (v.since < to->since) to = &v;
     }
-    *to = {c, a.channel <= 2, ++voicesStarted_};
+    *to = {c, static_cast<u8>(a.channel - 1u), ++voicesStarted_};
   }
   trigger(c, a.sample, a.note, a.volume ? modEffect::setVolume : 0, a.volume);
   c.byEffect = true;
@@ -468,7 +486,9 @@ void MusicDriver::tick() {
 
 void MusicDriver::mixVoice(Channel& c, bool left, float* out, std::size_t frames, float master) {
   if (!c.data) return;
-  if (balanced_.load(std::memory_order_relaxed)) return mixVoiceBalanced(c, left, out, frames, master);
+  const Mixing mixing = mixing_.load(std::memory_order_relaxed);
+  if (mixing == Mixing::Balanced) return mixVoiceBalanced(c, left, out, frames, master);
+  if (mixing == Mixing::Amiga) return mixVoiceAmiga(c, left, out, frames, master);
   const float gain = static_cast<float>(c.volume >> 8) / 64.0f / 128.0f * 0.25f * master;
   for (std::size_t i = 0; i < frames; ++i) {
     if (c.position >= c.end) {
@@ -485,7 +505,7 @@ void MusicDriver::mixVoice(Channel& c, bool left, float* out, std::size_t frames
   }
 }
 
-/// The balanced mixing of one voice (setBalanced): the same steps through the sample as the
+/// The balanced mixing of one voice (setMixing): the same steps through the sample as the
 /// driver's, read between the bytes, eased, and spread over both sides.
 void MusicDriver::mixVoiceBalanced(Channel& c, bool left, float* out, std::size_t frames, float master) {
   const bool loops = c.loops > 2 && c.end > c.loopStart;
@@ -526,11 +546,53 @@ void MusicDriver::mixVoiceBalanced(Channel& c, bool left, float* out, std::size_
   }
 }
 
+/// The Amiga's mixing of one voice (setMixing). Its sound chip holds each byte of a sample
+/// until the next, at the note's own rate, with nothing between them; so here each moment of
+/// sound the card plays is what was held over it, each byte for as long as it was held. (Taking
+/// only the byte at the moment, as the driver does, would fold the chip's sharp steps between
+/// the bytes back into what is heard, as a hiss.) The steps through the sample are the driver's.
+void MusicDriver::mixVoiceAmiga(Channel& c, bool left, float* out, std::size_t frames, float master) {
+  const bool loops = c.loops > 2 && c.end > c.loopStart;
+  const float gain = static_cast<float>(c.volume >> 8) / 64.0f / 128.0f * 0.25f * master;
+  for (std::size_t i = 0; i < frames; ++i) {
+    if (c.position >= c.end) {
+      if (!loops) return;  // it has played out
+      c.position = static_cast<u16>(c.position - c.end + c.loopStart);
+      if (c.position >= c.end) c.position = c.loopStart;
+    }
+    float held = static_cast<float>(c.data[c.position]);
+    if (c.step != 0) {
+      // the bytes held over this moment, in 65536ths of a byte's time
+      u32 at = c.position, fraction = c.fraction, todo = c.step;
+      i64 sum = 0;
+      while (todo != 0) {
+        if (at >= c.end) {
+          if (!loops) break;  // played out partway: silence for the rest
+          at = c.loopStart;
+        }
+        const u32 take = std::min<u32>(0x10000 - fraction, todo);
+        sum += i64{c.data[at]} * take;
+        todo -= take;
+        fraction += take;
+        if (fraction == 0x10000) fraction = 0, ++at;
+      }
+      held = static_cast<float>(sum) / static_cast<float>(c.step);
+      c.position = static_cast<u16>(std::min<u32>(at, 0xffff));
+      c.fraction = static_cast<u16>(fraction);
+    }
+    out[i * 2 + (left ? 0 : 1)] += held * gain * kAmigaOwnSide;
+    out[i * 2 + (left ? 1 : 0)] += held * gain * (1.0f - kAmigaOwnSide);
+  }
+}
+
 void MusicDriver::mix(float* out, std::size_t frames) {
   const float master = static_cast<float>(master_) / 255.0f;
-  for (std::size_t n = 0; n < 4; ++n) mixVoice(ch_[n], n < 2, out, frames, master);
+  // the driver's sides: the first two channels left; the Amiga's: the first and the last
+  const bool amiga = mixing_.load(std::memory_order_relaxed) == Mixing::Amiga;
+  auto onLeft = [amiga](std::size_t n) { return amiga ? n == 0 || n == 3 : n < 2; };
+  for (std::size_t n = 0; n < 4; ++n) mixVoice(ch_[n], onLeft(n), out, frames, master);
   for (Voice& v : voices_) {
-    mixVoice(v.c, v.left, out, frames, master);
+    mixVoice(v.c, onLeft(v.channel), out, frames, master);
     if (v.c.data && v.c.position >= v.c.end) v.c.data = nullptr;  // played out: free again
   }
 }
@@ -594,7 +656,9 @@ void MusicDriver::renderAt(float* out, int frames, double now) {
     done += step;
     tickFrames_ -= static_cast<double>(step);
   }
-  if (balanced_.load(std::memory_order_relaxed)) tone(begin, static_cast<std::size_t>(out - begin) / 2);
+  const Mixing mixing = mixing_.load(std::memory_order_relaxed);
+  if (mixing == Mixing::Balanced) tone(begin, static_cast<std::size_t>(out - begin) / 2);
+  if (mixing == Mixing::Amiga) a500(begin, static_cast<std::size_t>(out - begin) / 2);
   // Overlapping effects (and the tone) can add up past full scale: kept within it.
   for (float* s = begin; s != out; ++s) *s = std::clamp(*s, -1.0f, 1.0f);
 }
