@@ -1,13 +1,25 @@
 #include "platform/Window.h"
 
+#include <cmath>
+
 #include "core/Log.h"
 #include "platform/AppIcon.h"
 #ifdef __APPLE__
+#include "platform/MacDisplay.h"
 #include "platform/MacMenu.h"
 #include "platform/MacPointer.h"
 #endif
 
 namespace encore {
+
+namespace {
+/// How many refreshes at this rate make one of sixty frames a second, within 3% (so that a
+/// 59.94 Hz screen counts as 60); 0 where none do.
+int refreshesPer60(float hz) {
+  const int n = static_cast<int>(std::lround(hz / 60.0f));
+  return n >= 1 && std::abs(hz - 60.0f * static_cast<float>(n)) <= 1.8f * static_cast<float>(n) ? n : 0;
+}
+}  // namespace
 
 Window::~Window() {
   if (context_) SDL_GL_DestroyContext(context_);
@@ -48,19 +60,62 @@ bool Window::create(const std::string& title, int width, int height) {
   // What it came to is said, with the screen's refresh rate, for when the scrolling stutters.
   if (!SDL_GL_SetSwapInterval(1) && !SDL_GL_SetSwapInterval(-1))
     log::error(std::string("the screen's refresh could not be waited for (vsync): ") + SDL_GetError());
-  int interval = 0;
-  SDL_GL_GetSwapInterval(&interval);
-  const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window_));
-  log::info("vsync " + std::string(interval == 1 ? "on" : interval == -1 ? "adaptive" : "off") +
-            (mode ? ", the screen at " + std::to_string(static_cast<int>(mode->refresh_rate + 0.5f)) + " Hz" : std::string()));
+  SDL_GL_GetSwapInterval(&interval_);
+  log::info("vsync " + std::string(interval_ == 1 ? "on" : interval_ == -1 ? "adaptive" : "off"));
   return true;
+}
+
+int Window::refreshesPerFrame() {
+  const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window_));
+  const float hz = mode ? mode->refresh_rate : 0.0f;
+  if (hz == hz_) return perFrame_;
+  hz_ = hz;
+  perFrame_ = interval_ != 0 ? refreshesPer60(hz) : 0;
+  const std::string at = "the screen at " + std::to_string(static_cast<int>(hz + 0.5f)) + " Hz";
+  if (perFrame_ > 0)
+    log::info(at + ": each of the game's frames shown for " + std::to_string(perFrame_) + " of its refreshes");
+  else if (hz > 0 && interval_ != 0 && !variable_)
+    // (a screen of a variable rate may say its highest, and be smooth all the same)
+    log::info(at + ", which the game's 60 frames a second do not divide: the ball moves unevenly "
+                   "unless it is set to 60 or 120 Hz, or to a variable rate");
+  return perFrame_;
 }
 
 void Window::swap() { SDL_GL_SwapWindow(window_); }
 
 void Window::setFullscreen(bool on) {
   fullscreen_ = on;
+  // Fullscreen on a screen whose rate the game's 60 frames a second do not divide (75 or 144
+  // Hz), the screen is set, while it lasts, to its fastest rate that they do at the same size
+  // (60 or 120 Hz): otherwise every so often a frame is shown twice and the ball jerks. On any
+  // other screen, or one with no such rate, it stays as the desktop has it.
+  bool unevenAsItIs = false;
+  if (on) {
+    const SDL_DisplayID display = SDL_GetDisplayForWindow(window_);
+    const SDL_DisplayMode* desktop = SDL_GetDesktopDisplayMode(display);
+    const SDL_DisplayMode* best = nullptr;
+    int count = 0;
+    SDL_DisplayMode** modes = desktop && refreshesPer60(desktop->refresh_rate) == 0
+                                  ? SDL_GetFullscreenDisplayModes(display, &count) : nullptr;
+    for (int i = 0; i < count; ++i)
+      if (modes[i]->w == desktop->w && modes[i]->h == desktop->h && modes[i]->pixel_density == desktop->pixel_density &&
+          refreshesPer60(modes[i]->refresh_rate) > 0 && (!best || modes[i]->refresh_rate > best->refresh_rate))
+        best = modes[i];
+    unevenAsItIs = desktop && refreshesPer60(desktop->refresh_rate) == 0 && !best;
+    SDL_SetWindowFullscreenMode(window_, best);
+    if (best)
+      log::info("fullscreen at " + std::to_string(static_cast<int>(best->refresh_rate + 0.5f)) + " Hz rather than the desktop's " +
+                std::to_string(static_cast<int>(desktop->refresh_rate + 0.5f)));
+    SDL_free(modes);
+  }
   SDL_SetWindowFullscreen(window_, on);
+#ifdef __APPLE__
+  // with no rate of the same size that divides the frames, the screen's variable one, if any
+  variable_ = unevenAsItIs && macUseVariableRate(window_);
+  if (!on) macRestoreRate();
+#else
+  (void)unevenAsItIs;
+#endif
   // Fullscreen, the keys go to the game rather than to the system: no window switching on
   // Alt-Tab, no menu on the Windows or Super key. Alt-Tab still works, so nobody is trapped,
   // and in a window the system keeps its shortcuts, where the player expects them, but while
