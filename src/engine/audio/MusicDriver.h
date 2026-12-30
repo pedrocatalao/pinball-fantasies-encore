@@ -24,6 +24,7 @@
 #include <mutex>
 #include <vector>
 
+#include "engine/audio/Mixing.h"
 #include "engine/data/ModFile.h"
 #include "engine/table/Engine.h"
 
@@ -80,16 +81,18 @@ class MusicDriver : public SoundDriver {
   /// This version's pause: a stop keeps every note where it is, and the next start goes on
   /// from there. (The driver's own stop silences the channels for good.)
   bool holdOnStop = false;
-  /// This version's own mixing, balanced between the driver's and a smooth one, or the
-  /// driver's own. Balanced, a sample is read half from its nearest byte, as the driver takes
-  /// it, and half from between its bytes (an eight-point windowed sinc); each channel is heard
-  /// mostly on its own side and a little on the other; and a note's start or a jump in its
+  /// How the music and the sounds are mixed; what plays, and when, is the same every way.
+  /// Balanced, this version's own: a sample is read half from its nearest byte, as the driver
+  /// takes it, and half from between its bytes (an eight-point windowed sinc); each channel is
+  /// heard mostly on its own side and a little on the other; a note's start or a jump in its
   /// loudness is eased over a millisecond and a half rather than clicking; and the bass and the
-  /// treble are raised a little. The driver's own
-  /// takes the nearest byte and puts each channel wholly on one side. What plays, and when, is
-  /// the same either way.
-  void setBalanced(bool on) { balanced_.store(on, std::memory_order_relaxed); }
-  bool balanced() const { return balanced_.load(std::memory_order_relaxed); }
+  /// treble are raised a little. The driver's own (Original) takes the nearest byte and puts
+  /// each channel wholly on one side, the first two on the left. Amiga plays them as an Amiga
+  /// 500 does (mixVoiceAmiga): each byte held until the next, the first and the last channel on the
+  /// left and the middle two on the right (and a fifth of each on the other side), and everything through the
+  /// filters on its board.
+  void setMixing(Mixing m) { mixing_.store(m, std::memory_order_relaxed); }
+  Mixing mixing() const { return mixing_.load(std::memory_order_relaxed); }
   /// int66::position: where the music is: its place in the song and the row there.
   int position() const { return position_; }
   int row() const { return (rowAt_ % 0x300) / 12; }
@@ -136,7 +139,7 @@ class MusicDriver : public SoundDriver {
   };
   struct Voice {  ///< an effect cut off by the next, playing on to its end
     Channel c;
-    bool left = false;
+    u8 channel = 0;  ///< the channel it was cut off on, from nought: its side
     u32 since = 0;
   };
 
@@ -144,6 +147,7 @@ class MusicDriver : public SoundDriver {
   void startEffect(const Asked& a);
   void mixVoice(Channel& c, bool left, float* out, std::size_t frames, float master);
   void mixVoiceBalanced(Channel& c, bool left, float* out, std::size_t frames, float master);
+  void mixVoiceAmiga(Channel& c, bool left, float* out, std::size_t frames, float master);
   void tick();
   void playRow();
   void trigger(Channel& c, u8 sample, u8 note, u8 effect, u8 param);
@@ -168,7 +172,7 @@ class MusicDriver : public SoundDriver {
   u16 master_ = 0xff;
   bool held_ = false;                     ///< stopped by this version's pause
   bool playing_ = false, loaded_ = false;
-  std::atomic<bool> balanced_{true};
+  std::atomic<Mixing> mixing_{Mixing::Balanced};
   /// The balanced mixing's tone: a little more bass and treble, the middle as it is. Two
   /// shelving filters (the RBJ cookbook's) on each side, their state carried from one helping
   /// of sound to the next.
@@ -179,6 +183,16 @@ class MusicDriver : public SoundDriver {
   };
   Shelf bass_, treble_;
   void tone(float* out, std::size_t frames);
+  /// The Amiga 500's filters, after its sound chip: a resistor and a capacitor that let little
+  /// through above 4.4 kHz, and one that keeps out what is below 5 Hz. One pole each, on each
+  /// side, their state carried from one helping of sound to the next.
+  struct OnePole {
+    float g = 0;  ///< how far it goes towards what comes in, each sample
+    float y[2]{};
+    float run(float x, int side) { return y[side] += g * (x - y[side]); }
+  };
+  OnePole a500Low_, a500High_;
+  void a500(float* out, std::size_t frames);
   std::array<Channel, 4> ch_{};
   bool placed_ = false;                   ///< the place to go to has been said: nobody is asked about the next
   double tickFrames_ = 0;                 ///< output frames left of the tick being played

@@ -171,10 +171,10 @@ class Front {
   void setPanelStrip(int width, int height) { stripWidth_ = width, stripHeight_ = height; }
   int height() const { return tall() ? 2 * kHeight : kHeight; }
 
-  /// ARTWORK, AUDIO, DOT MATRIX and PORTABLE as they are now, whatever the options page last
+  /// ARTWORK, AUDIO MIX, DOT MATRIX and PORTABLE as they are now, whatever the options page last
   /// said (keys change them anywhere, and a move can fail): the page shows them so the next
   /// time it opens.
-  void setLooks(bool originalSound, bool originalPictures, bool dotMatrixTop, bool portable,
+  void setLooks(Mixing sound, bool originalPictures, bool dotMatrixTop, bool portable,
                 PortableLock portableLock, bool portableError);
   /// The options were opened with PORTABLE: ERROR shown: it is not to be shown again.
   bool portableErrorShown() const { return portableErrorShown_; }

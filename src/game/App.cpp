@@ -311,8 +311,10 @@ bool App::init() {
     if (options_.hd) setHd(*options_.hd);
   }
   {
+    // '1' balanced, '0' the driver's own, '2' the Amiga's (and anything else balanced)
     const auto saved = file::readAll(saveDir_ / "sfx.txt");
-    balancedSound_ = !saved || saved->empty() || (*saved)[0] != '0';
+    const char c = saved && !saved->empty() ? static_cast<char>((*saved)[0]) : '1';
+    mixing_ = c == '0' ? Mixing::Original : c == '2' ? Mixing::Amiga : Mixing::Balanced;
   }
   {
     const auto saved = file::readAll(saveDir_ / "dotmatrix.txt");
@@ -449,12 +451,14 @@ void App::setHd(bool on) {
   showLooks();
 }
 
-/// This version's mixing of the music and the sounds, or the driver's, remembered for next time.
-void App::setBalancedSound(bool on) {
-  balancedSound_ = on;
-  const char c = on ? '1' : '0';
+/// How the music and the sounds are mixed, remembered for next time.
+void App::setMixing(Mixing m) {
+  mixing_ = m;
+  const char c = m == Mixing::Original ? '0' : m == Mixing::Amiga ? '2' : '1';
   file::writeAll(saveDir_ / "sfx.txt", ByteView(reinterpret_cast<const u8*>(&c), 1));
-  log::info(std::string("sound ") + (on ? "balanced" : "as the original's driver mixes it"));
+  log::info(std::string("sound ") + (m == Mixing::Original ? "as the DOS game's driver mixes it"
+                                     : m == Mixing::Amiga  ? "as an Amiga 500 plays it"
+                                                           : "remastered"));
   showLooks();
 }
 
@@ -468,16 +472,16 @@ void App::setDotMatrixTop(bool on) {
 }
 
 void App::showLooks() {
-  config_.options.originalSound = !balancedSound_;
+  config_.options.sound = mixing_;
   config_.options.originalPictures = !renderer_.hdEnabled();
   config_.options.dotMatrixTop = dotMatrixTop_;
   config_.options.portable = portable_;
   if (intro_) {
-    intro_->setLooks(config_.options.originalSound, config_.options.originalPictures, dotMatrixTop_, portable_, portableLock_,
+    intro_->setLooks(config_.options.sound, config_.options.originalPictures, dotMatrixTop_, portable_, portableLock_,
                      portableError_);
-    intro_->music().setBalanced(balancedSound_);
+    intro_->music().setMixing(mixing_);
   }
-  if (table_) table_->music().setBalanced(balancedSound_);
+  if (table_) table_->music().setMixing(mixing_);
 }
 
 /// The ball's trail on or off, remembered for next time.
@@ -710,7 +714,7 @@ void App::handleKey(const SDL_Event& e) {
   }
   // and the sound's, beside them: 0, which nothing in the game uses
   if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_0) {
-    setBalancedSound(!balancedSound_);
+    setMixing(nextMixing(mixing_));
     return;
   }
   // While paused, beside the lamps on F7: the ball's trail, for looking at it either way.
@@ -758,7 +762,7 @@ void App::update(double dt) {
           const bool wantPortable = config_.options.portable;
           Config::saveOptions(saveDir_, config_.options);
           // and this version's own, as the page left them
-          if (config_.options.originalSound == balancedSound_) setBalancedSound(!config_.options.originalSound);
+          if (config_.options.sound != mixing_) setMixing(config_.options.sound);
           if (config_.options.originalPictures == renderer_.hdEnabled()) setHd(!config_.options.originalPictures);
           if (config_.options.dotMatrixTop != dotMatrixTop_) setDotMatrixTop(config_.options.dotMatrixTop);
           // (last: everything above is saved where the things are now, and goes with them)
