@@ -744,7 +744,8 @@ void App::handleKey(const SDL_Event& e) {
 
 void App::update(double dt) {
   clock_ += dt;
-  while (clock_ >= kFrame) {
+  // (a frame is due a hair early too: so many refreshes' worth, added up, may fall that short)
+  while (clock_ >= kFrame - 1e-9) {
     clock_ -= kFrame;
     if (intro_) {
       using Kind = encore::Front::Action::Kind;
@@ -1109,7 +1110,14 @@ int App::run() {
       const auto nowT = clock::now();
       // Filming, every drawn frame is one of the game's, however long it takes; and what comes
       // before the part filmed is played through without being drawn.
-      const double dt = options_.video ? kFrame : std::min(0.1, std::chrono::duration<double>(nowT - last).count());
+      const double took = std::min(0.1, std::chrono::duration<double>(nowT - last).count());
+      double dt = options_.video ? kFrame : took;
+      // On a screen of 60 Hz or a multiple, each refresh is taken to be exactly its share of a
+      // frame, rather than what the clock says, which wavers: a frame then runs every refresh,
+      // or every second, never none and then two (a jerk). A refresh missed or late by half is
+      // still counted as the clock has it, so the game keeps up.
+      if (const int n = options_.video ? 0 : window_.refreshesPerFrame(); n > 0 && std::abs(took - kFrame / n) < kFrame / n / 2)
+        dt = kFrame / n;
       last = nowT;
       now_ = std::chrono::duration<double>(nowT.time_since_epoch()).count();
       const auto beforeUpdate = clock::now();
@@ -1121,8 +1129,8 @@ int App::run() {
       if (options_.stats) {
         using ms = std::chrono::duration<double, std::milli>;
         stats_.update += ms(clock::now() - beforeUpdate).count();
-        stats_.worst = std::max(stats_.worst, dt * 1000);
-        stats_.seconds += dt;
+        stats_.worst = std::max(stats_.worst, took * 1000);
+        stats_.seconds += took;
         if (++stats_.frames >= 60 && stats_.seconds > 0) {
           const double n = stats_.frames;
           log::info("stats: " + std::to_string(n / stats_.seconds).substr(0, 5) + " frames a second, update " +
