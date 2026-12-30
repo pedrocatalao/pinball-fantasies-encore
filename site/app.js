@@ -177,7 +177,7 @@ function feedButton(tag) {
   const b = el("button", {
     type: "button",
     className: "feed",
-    title: "Copy this player's feed: add it to a feed reader to hear when someone beats their scores",
+    title: "Copy the link for an RSS app: get told when someone beats this player's scores",
     ariaLabel: `Copy the feed of ${tag}`,
   }, el("i", { className: "bell" }));
   b.onclick = async () => {
