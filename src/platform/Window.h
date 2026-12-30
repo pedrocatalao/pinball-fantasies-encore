@@ -36,6 +36,7 @@ class Window {
   int interval_ = 0;   ///< what waiting for the refresh came to (SDL_GL_GetSwapInterval)
   float hz_ = -1;      ///< the screen's refresh rate when last read, and what it came to:
   int perFrame_ = 0;
+  bool variable_ = false;  ///< fullscreen at the screen's variable rate (macUseVariableRate)
   bool playing_ = false;
 };
 

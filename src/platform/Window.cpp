@@ -5,6 +5,7 @@
 #include "core/Log.h"
 #include "platform/AppIcon.h"
 #ifdef __APPLE__
+#include "platform/MacDisplay.h"
 #include "platform/MacMenu.h"
 #include "platform/MacPointer.h"
 #endif
@@ -73,7 +74,7 @@ int Window::refreshesPerFrame() {
   const std::string at = "the screen at " + std::to_string(static_cast<int>(hz + 0.5f)) + " Hz";
   if (perFrame_ > 0)
     log::info(at + ": each of the game's frames shown for " + std::to_string(perFrame_) + " of its refreshes");
-  else if (hz > 0 && interval_ != 0)
+  else if (hz > 0 && interval_ != 0 && !variable_)
     // (a screen of a variable rate may say its highest, and be smooth all the same)
     log::info(at + ", which the game's 60 frames a second do not divide: the ball moves unevenly "
                    "unless it is set to 60 or 120 Hz, or to a variable rate");
@@ -88,6 +89,7 @@ void Window::setFullscreen(bool on) {
   // Hz), the screen is set, while it lasts, to its fastest rate that they do at the same size
   // (60 or 120 Hz): otherwise every so often a frame is shown twice and the ball jerks. On any
   // other screen, or one with no such rate, it stays as the desktop has it.
+  bool unevenAsItIs = false;
   if (on) {
     const SDL_DisplayID display = SDL_GetDisplayForWindow(window_);
     const SDL_DisplayMode* desktop = SDL_GetDesktopDisplayMode(display);
@@ -99,6 +101,7 @@ void Window::setFullscreen(bool on) {
       if (modes[i]->w == desktop->w && modes[i]->h == desktop->h && modes[i]->pixel_density == desktop->pixel_density &&
           refreshesPer60(modes[i]->refresh_rate) > 0 && (!best || modes[i]->refresh_rate > best->refresh_rate))
         best = modes[i];
+    unevenAsItIs = desktop && refreshesPer60(desktop->refresh_rate) == 0 && !best;
     SDL_SetWindowFullscreenMode(window_, best);
     if (best)
       log::info("fullscreen at " + std::to_string(static_cast<int>(best->refresh_rate + 0.5f)) + " Hz rather than the desktop's " +
@@ -106,6 +109,13 @@ void Window::setFullscreen(bool on) {
     SDL_free(modes);
   }
   SDL_SetWindowFullscreen(window_, on);
+#ifdef __APPLE__
+  // with no rate of the same size that divides the frames, the screen's variable one, if any
+  variable_ = unevenAsItIs && macUseVariableRate(window_);
+  if (!on) macRestoreRate();
+#else
+  (void)unevenAsItIs;
+#endif
   // Fullscreen, the keys go to the game rather than to the system: no window switching on
   // Alt-Tab, no menu on the Windows or Super key. Alt-Tab still works, so nobody is trapped,
   // and in a window the system keeps its shortcuts, where the player expects them, but while
