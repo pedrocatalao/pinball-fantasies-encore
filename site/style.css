@@ -422,9 +422,11 @@ code, .kbd {
 /* The stars go under the name when the row has no room for them beside it. */
 .board .who { display: flex; flex-wrap: wrap; align-items: baseline; }
 /* Stars of five by four dots, lit like the board's lettering (the glow is the group's: a mask
-   would cut each star's own away). */
+   would cut each star's own away); the same star counts the repository's in the footer. */
+:root {
+  --star: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 8'%3E%3Crect x='4.33' y='0.33' width='1.33' height='1.33'/%3E%3Crect x='0.33' y='2.33' width='1.33' height='1.33'/%3E%3Crect x='2.33' y='2.33' width='1.33' height='1.33'/%3E%3Crect x='4.33' y='2.33' width='1.33' height='1.33'/%3E%3Crect x='6.33' y='2.33' width='1.33' height='1.33'/%3E%3Crect x='8.33' y='2.33' width='1.33' height='1.33'/%3E%3Crect x='2.33' y='4.33' width='1.33' height='1.33'/%3E%3Crect x='4.33' y='4.33' width='1.33' height='1.33'/%3E%3Crect x='6.33' y='4.33' width='1.33' height='1.33'/%3E%3Crect x='2.33' y='6.33' width='1.33' height='1.33'/%3E%3Crect x='6.33' y='6.33' width='1.33' height='1.33'/%3E%3C/svg%3E");
+}
 .board .played {
-  --star: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 8'%3E%3Ccircle cx='5' cy='1' r='0.8'/%3E%3Ccircle cx='1' cy='3' r='0.8'/%3E%3Ccircle cx='3' cy='3' r='0.8'/%3E%3Ccircle cx='5' cy='3' r='0.8'/%3E%3Ccircle cx='7' cy='3' r='0.8'/%3E%3Ccircle cx='9' cy='3' r='0.8'/%3E%3Ccircle cx='3' cy='5' r='0.8'/%3E%3Ccircle cx='5' cy='5' r='0.8'/%3E%3Ccircle cx='7' cy='5' r='0.8'/%3E%3Ccircle cx='3' cy='7' r='0.8'/%3E%3Ccircle cx='7' cy='7' r='0.8'/%3E%3C/svg%3E");
   margin-left: 6px;
   white-space: nowrap;
   filter: drop-shadow(0 0 3px rgba(255, 140, 30, 0.55));
@@ -467,18 +469,36 @@ code, .kbd {
   right: calc(100% + 6px);
   font-size: inherit;
   top: 0.62em;  /* (the middle of the name's line, the stars below it or not) */
-  transform: translateY(-50%);
-  line-height: 0;
+  transform: translate(-6px, -50%);  /* (slid out to the left, until shown) */
+  width: 15px;
+  height: 15px;
   padding: 0;
   background: none;
   border: none;
   cursor: pointer;
   visibility: hidden;
+  transition: transform 0.2s, visibility 0s 0.2s;  /* (its dots gone, then itself, so it is not clicked unseen) */
   filter: drop-shadow(0 0 3px rgba(255, 140, 30, 0.55));
 }
-.board li:hover .feed, .board .feed:focus-visible { visibility: visible; }
-@media (hover: none) { .board .feed { visibility: visible; } }
-/* the bell itself, there and in the line under the boards that tells of it */
+.board li:hover .feed, .board .feed:focus-visible {
+  visibility: visible;
+  transform: translate(0, -50%);
+  transition: transform 0.2s ease-out;
+}
+/* its dots, coming and going one at a time in no order (a dissolve) */
+.board .feed i {
+  position: absolute;
+  left: calc(var(--x) * 1.5px - 1px);
+  top: calc(var(--y) * 1.5px - 1px);
+  width: 2px;
+  height: 2px;
+  background: var(--amber);
+  opacity: 0;
+  transition: opacity 0s calc((12 - var(--n)) * 15ms);
+}
+.board li:hover .feed i, .board .feed:focus-visible i { opacity: 1; transition-delay: calc(var(--n) * 15ms); }
+@media (hover: none) { .board .feed { visibility: visible; transform: translate(0, -50%); } .board .feed i { opacity: 1; } }
+/* the bell in the line under the boards that tells of it */
 .bell {
   display: inline-block;
   width: 15px;
@@ -486,13 +506,9 @@ code, .kbd {
   background: var(--amber);
   -webkit-mask: var(--bell) center / contain no-repeat;
   mask: var(--bell) center / contain no-repeat;
-  --bell: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Ccircle cx='5' cy='1' r='0.8'/%3E%3Ccircle cx='3' cy='3' r='0.8'/%3E%3Ccircle cx='5' cy='3' r='0.8'/%3E%3Ccircle cx='7' cy='3' r='0.8'/%3E%3Ccircle cx='3' cy='5' r='0.8'/%3E%3Ccircle cx='5' cy='5' r='0.8'/%3E%3Ccircle cx='7' cy='5' r='0.8'/%3E%3Ccircle cx='1' cy='7' r='0.8'/%3E%3Ccircle cx='3' cy='7' r='0.8'/%3E%3Ccircle cx='5' cy='7' r='0.8'/%3E%3Ccircle cx='7' cy='7' r='0.8'/%3E%3Ccircle cx='9' cy='7' r='0.8'/%3E%3Ccircle cx='5' cy='9' r='0.8'/%3E%3C/svg%3E");
+  --bell: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Crect x='4.33' y='0.33' width='1.33' height='1.33'/%3E%3Crect x='2.33' y='2.33' width='1.33' height='1.33'/%3E%3Crect x='4.33' y='2.33' width='1.33' height='1.33'/%3E%3Crect x='6.33' y='2.33' width='1.33' height='1.33'/%3E%3Crect x='2.33' y='4.33' width='1.33' height='1.33'/%3E%3Crect x='4.33' y='4.33' width='1.33' height='1.33'/%3E%3Crect x='6.33' y='4.33' width='1.33' height='1.33'/%3E%3Crect x='0.33' y='6.33' width='1.33' height='1.33'/%3E%3Crect x='2.33' y='6.33' width='1.33' height='1.33'/%3E%3Crect x='4.33' y='6.33' width='1.33' height='1.33'/%3E%3Crect x='6.33' y='6.33' width='1.33' height='1.33'/%3E%3Crect x='8.33' y='6.33' width='1.33' height='1.33'/%3E%3Crect x='4.33' y='8.33' width='1.33' height='1.33'/%3E%3C/svg%3E");
 }
 .how .bell { vertical-align: -2px; filter: drop-shadow(0 0 3px rgba(255, 140, 30, 0.55)); }
-/* copied: a tick of dots for a moment, in the bell's place */
-.board .feed.copied .bell {
-  --bell: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Ccircle cx='1' cy='5' r='0.8'/%3E%3Ccircle cx='3' cy='7' r='0.8'/%3E%3Ccircle cx='5' cy='5' r='0.8'/%3E%3Ccircle cx='7' cy='3' r='0.8'/%3E%3Ccircle cx='9' cy='1' r='0.8'/%3E%3C/svg%3E");
-}
 
 .board-empty { font-size: 26px; text-align: center; margin: 28px 0; }
 /* Under a board longer than its first ten: the rest, or back to ten. */
@@ -544,3 +560,12 @@ code, .kbd {
   text-shadow: var(--glow);
 }
 .stars:hover { border-color: var(--amber-dim); color: var(--amber); }
+.stars i {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  margin-right: 4px;
+  background: currentColor;
+  -webkit-mask: var(--star) center / contain no-repeat;
+  mask: var(--star) center / contain no-repeat;
+}

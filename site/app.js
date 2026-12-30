@@ -173,17 +173,26 @@ function row(table, s) {
 }
 
 // The player's feed (/v1/feed), copied: for a feed reader, to hear when someone passes them.
+// The bell (and, once copied, a tick) of dots, each its own so that they can come and go one by
+// one, in an order of their own each time (a dissolve).
+const BELL = [[5, 1], [3, 3], [5, 3], [7, 3], [3, 5], [5, 5], [7, 5], [1, 7], [3, 7], [5, 7], [7, 7], [9, 7], [5, 9]];
+const TICK = [[1, 5], [3, 7], [5, 5], [7, 3], [9, 1]];
+const dots = (at) => {
+  const order = at.map((_, n) => n).sort(() => Math.random() - 0.5);
+  return at.map(([x, y], n) => el("i", { style: `--x:${x};--y:${y};--n:${order[n]}` }));
+};
+
 function feedButton(tag) {
   const b = el("button", {
     type: "button",
     className: "feed",
     title: "Copy the link for an RSS app: get told when someone beats this player's scores",
     ariaLabel: `Copy the feed of ${tag}`,
-  }, el("i", { className: "bell" }));
+  }, ...dots(BELL));
   b.onclick = async () => {
     await navigator.clipboard.writeText(`${location.origin}/v1/feed?tag=${tag}`);
-    b.classList.add("copied");
-    setTimeout(() => b.classList.remove("copied"), 1500);
+    b.replaceChildren(...dots(TICK));
+    setTimeout(() => b.replaceChildren(...dots(BELL)), 1500);
   };
   return b;
 }
