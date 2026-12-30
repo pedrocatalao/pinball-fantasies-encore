@@ -459,6 +459,40 @@ code, .kbd {
   white-space: nowrap;
 }
 .board .replay:hover { color: var(--amber); border-color: var(--amber-dim); text-shadow: var(--glow); }
+/* The player's feed, copied: a bell of dots like the stars, hung before the name of the row under
+   the pointer (always, where there is none), in the room beside the rank, so that nothing moves. */
+.board .who { position: relative; }
+.board .feed {
+  position: absolute;
+  right: calc(100% + 6px);
+  font-size: inherit;
+  top: 0.62em;  /* (the middle of the name's line, the stars below it or not) */
+  transform: translateY(-50%);
+  line-height: 0;
+  padding: 0;
+  background: none;
+  border: none;
+  cursor: pointer;
+  visibility: hidden;
+  filter: drop-shadow(0 0 3px rgba(255, 140, 30, 0.55));
+}
+.board li:hover .feed, .board .feed:focus-visible { visibility: visible; }
+@media (hover: none) { .board .feed { visibility: visible; } }
+/* the bell itself, there and in the line under the boards that tells of it */
+.bell {
+  display: inline-block;
+  width: 15px;
+  height: 15px;
+  background: var(--amber);
+  -webkit-mask: var(--bell) center / contain no-repeat;
+  mask: var(--bell) center / contain no-repeat;
+  --bell: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Ccircle cx='5' cy='1' r='0.8'/%3E%3Ccircle cx='3' cy='3' r='0.8'/%3E%3Ccircle cx='5' cy='3' r='0.8'/%3E%3Ccircle cx='7' cy='3' r='0.8'/%3E%3Ccircle cx='3' cy='5' r='0.8'/%3E%3Ccircle cx='5' cy='5' r='0.8'/%3E%3Ccircle cx='7' cy='5' r='0.8'/%3E%3Ccircle cx='1' cy='7' r='0.8'/%3E%3Ccircle cx='3' cy='7' r='0.8'/%3E%3Ccircle cx='5' cy='7' r='0.8'/%3E%3Ccircle cx='7' cy='7' r='0.8'/%3E%3Ccircle cx='9' cy='7' r='0.8'/%3E%3Ccircle cx='5' cy='9' r='0.8'/%3E%3C/svg%3E");
+}
+.how .bell { vertical-align: -2px; filter: drop-shadow(0 0 3px rgba(255, 140, 30, 0.55)); }
+/* copied: a tick of dots for a moment, in the bell's place */
+.board .feed.copied .bell {
+  --bell: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Ccircle cx='1' cy='5' r='0.8'/%3E%3Ccircle cx='3' cy='7' r='0.8'/%3E%3Ccircle cx='5' cy='5' r='0.8'/%3E%3Ccircle cx='7' cy='3' r='0.8'/%3E%3Ccircle cx='9' cy='1' r='0.8'/%3E%3C/svg%3E");
+}
 
 .board-empty { font-size: 26px; text-align: center; margin: 28px 0; }
 /* Under a board longer than its first ten: the rest, or back to ten. */

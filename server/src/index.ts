@@ -9,6 +9,7 @@
 //   GET  /media/<file>                             its videos, a part of one when asked (Range)
 //   GET  /v1/scores?table=1&balls=3&angle=high&limit=50   best verified score per player and initials (200 at most), with how many games each has verified
 //   GET  /v1/players/<tag>                         a player's verified games
+//   GET  /v1/feed?tag=<tag>                         RSS: each time someone passed that player on a board
 //   POST /v1/runs               <recording>        send a game                  (player token)
 //   GET  /v1/runs/<id>                             a game, and its rank once verified
 //   GET  /v1/runs/<id>/replay                      a verified game's recording
@@ -212,6 +213,55 @@ async function playerPage(env: Env, tag: string): Promise<Response> {
     .bind(player.id)
     .all();
   return json({ tag: player.tag, since: player.created_at, runs: results });
+}
+
+const TABLE_NAMES = ["Party Land", "Speed Devils", "Billion Dollar Gameshow", "Stones 'n' Bones"];
+const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** RSS for a player: an item each time a verified game went above that player's best on a board
+ *  (a table, ball count and angle), from someone below it until then. Worked out afresh from the
+ *  verified games, in the order they were verified: nothing is kept for it, and nobody is known
+ *  to be reading it. */
+async function feed(env: Env, url: URL): Promise<Response> {
+  const tag = url.searchParams.get("tag") ?? "";
+  const player = TAG.test(tag) ? await env.DB.prepare("SELECT id FROM players WHERE tag = ?").bind(tag).first<{ id: number }>() : null;
+  if (!player) return fail(404, "no such player");
+  const { results } = await env.DB.prepare(
+    `SELECT r.id, r.player_id AS player, r.initials, p.tag, r.table_no AS "table", r.balls, r.angle, r.score, r.verified_at AS at
+     FROM runs r JOIN players p ON p.id = r.player_id
+     WHERE r.status = 'verified' AND (r.table_no, r.balls, r.angle) IN
+       (SELECT table_no, balls, angle FROM runs WHERE player_id = ?1 AND status = 'verified')
+     ORDER BY r.verified_at, r.id`,
+  )
+    .bind(player.id)
+    .all<{ id: number; player: number; initials: string; tag: string; table: number; balls: number; angle: string; score: number; at: number }>();
+  // each board as it stood: the player's best, and everyone else's, by installation and initials
+  const boards = new Map<string, { mine: number; others: Map<string, number> }>();
+  const items: string[] = [];
+  for (const r of results) {
+    const key = `${r.table}-${r.balls}-${r.angle}`;
+    const board = boards.get(key) ?? { mine: 0, others: new Map<string, number>() };
+    boards.set(key, board);
+    if (r.player === player.id) {
+      board.mine = Math.max(board.mine, r.score);
+      continue;
+    }
+    const who = `${r.player} ${r.initials}`;
+    const before = board.others.get(who) ?? 0;
+    board.others.set(who, Math.max(before, r.score));
+    if (!board.mine || r.score <= board.mine || before > board.mine) continue;
+    const place = 1 + [...board.others.values()].filter((s) => s > board.mine).length;
+    const where = `${TABLE_NAMES[r.table - 1]} (${r.balls} balls, ${r.angle})`;
+    items.push(`<item><title>${xml(`${r.initials} (${r.tag}) passed you on ${where}: you are now #${place}`)}</title>` +
+      `<description>${r.score.toLocaleString("en-US")} over your ${board.mine.toLocaleString("en-US")}</description>` +
+      `<link>${url.origin}/#scores?table=${r.table}&amp;balls=${r.balls}&amp;angle=${r.angle}</link>` +
+      `<guid isPermaLink="false">${tag}-${r.id}</guid><pubDate>${new Date(r.at * 1000).toUTCString()}</pubDate></item>`);
+  }
+  const body = `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>` +
+    `<title>Pinball Fantasies: Encore! - who passed ${tag}</title><link>${url.origin}/#scores</link>` +
+    `<description>Each time a verified game goes above ${tag}'s best on a board.</description>` +
+    items.slice(-50).reverse().join("") + `</channel></rss>`;
+  return new Response(body, { headers: { "Content-Type": "application/rss+xml; charset=utf-8", "Cache-Control": "max-age=300", ...CORS } });
 }
 
 // ---- games ---------------------------------------------------------------------------------
@@ -718,6 +768,7 @@ export default {
         if (req.method === "PUT" && path === "/v1/publish/art") return await publishArt(env, req);
       }
       if (get && (m = /^\/v1\/players\/([^/]+)$/.exec(path))) return await playerPage(env, decodeURIComponent(m[1]));
+      if (get && path === "/v1/feed") return await feed(env, url);
       if (post && path === "/v1/runs") return await sendRun(env, req, ctx);
       if (get && (m = /^\/v1\/runs\/(\d+)$/.exec(path))) return await getRun(env, Number(m[1]));
       if (get && (m = /^\/v1\/runs\/(\d+)\/replay$/.exec(path))) return await getReplay(env, Number(m[1]), false);
