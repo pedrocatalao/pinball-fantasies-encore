@@ -162,7 +162,7 @@ function row(table, s) {
     .join("-") + ".RPL";
   return el("li", {},
     el("span", { className: "rank" }, String(s.rank)),
-    el("span", { className: "who" }, s.initials, el("span", { className: "tag" }, s.tag), stars(s.games)),
+    el("span", { className: "who" }, feedButton(s.tag), s.initials, el("span", { className: "tag" }, s.tag), stars(s.games)),
     el("span", { className: "score" }, Number(s.score).toLocaleString("en-US")),
     // Each part kept whole on a line; the line breaks between them, if it must.
     el("span", { className: "meta" },
@@ -170,6 +170,22 @@ function row(table, s) {
       el("span", {}, day(s.at)),
       el("a", { className: "replay", href: `/v1/runs/${s.run}/replay`, download: name, title: "Download the recording" }, "RPL")),
   );
+}
+
+// The player's feed (/v1/feed), copied: for a feed reader, to hear when someone passes them.
+function feedButton(tag) {
+  const b = el("button", {
+    type: "button",
+    className: "feed",
+    title: "Copy the link for an RSS app: get told when someone beats this player's scores",
+    ariaLabel: `Copy the feed of ${tag}`,
+  }, el("i", { className: "bell" }));
+  b.onclick = async () => {
+    await navigator.clipboard.writeText(`${location.origin}/v1/feed?tag=${tag}`);
+    b.classList.add("copied");
+    setTimeout(() => b.classList.remove("copied"), 1500);
+  };
+  return b;
 }
 
 // One slide per table, made once; their boards are filled in whenever the filters change.
