@@ -150,6 +150,14 @@ class Front {
   Front& operator=(const Front&) = delete;
 
   void key(Key key, bool down);
+  /// A controller's choice of table, framed on its banner: moved on by `by`, the other two
+  /// banners brought up when it goes to one of theirs. While it is not to be seen (the first
+  /// time, on a page), it is only put where the banners are.
+  void pick(int by);
+  /// The table chosen played, if it is to be seen (else as pick(0)).
+  void playPicked();
+  /// The options are being chosen, with the arrows, enter and escape.
+  bool choosingOptions() const { return inOptions_; }
 
   struct Action {
     enum class Kind { None, OpenTable, SaveOptions, Quit } kind = Kind::None;
@@ -357,6 +365,13 @@ class Front {
   // for the tall screen: what the part beside the panel shows, and which rows of the
   // banners have been drawn in
   enum class Showing { Banners, Page, Scores } showing_ = Showing::Banners;
+  int picked_ = -1;  ///< the table a controller has chosen, 0 to 3; -1 for none yet
+  bool inOptions_ = false;
+  bool pickShown() const;  ///< its banner is up and still
+  bool bannersStill() const;  ///< the banners up, not moving
+  /// Each table's banner, as bright as it is now: full for the one a controller has chosen (and
+  /// for all while none is), dimmed for the others, easing from one to the other.
+  std::array<float, 4> lit_{1.0f, 1.0f, 1.0f, 1.0f};
   std::array<bool, 96> bannerTop_{}, bannerBottom_{};
   int stripWidth_ = 0, stripHeight_ = 0;
   bool lastWasScores_ = false;     ///< the page shown last was one of best scores

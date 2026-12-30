@@ -684,8 +684,15 @@ void App::saveRecording() {
 /// What belongs to the window rather than to the game, on every screen, the questions before the
 /// game included: fullscreen on F11 (and Command+F on a Mac, as Windows keeps Windows+F for
 /// itself), and fullscreen remembered for next time however it came about -- the key, or the
-/// system's own button on the title bar. True when the event was one of these.
-bool App::windowEvent(const SDL_Event& e) {
+/// system's own button on the title bar. True when the event was one of these. And, before
+/// all of it, a controller's press made the key it stands for (README: With a controller).
+bool App::windowEvent(SDL_Event& e) {
+  // the controller in use gone, a game under way waits for it
+  if (e.type == SDL_EVENT_GAMEPAD_REMOVED && table_ && !replaying_ && !table_->waiting() && !table_->paused()) {
+    table_->key(Key::P, true);
+    table_->key(Key::P, false);
+  }
+  pads_.asKey(e, [this](Pad p) { return padKey(p); });
   if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat &&
       (e.key.key == SDLK_F11 || (e.key.key == SDLK_F && (e.key.mod & SDL_KMOD_GUI)))) {
     window_.setFullscreen(!window_.fullscreen());
@@ -699,6 +706,59 @@ bool App::windowEvent(const SDL_Event& e) {
     return true;
   }
   return false;
+}
+
+u32 App::padKey(Pad p) {
+  using enum Pad;
+  if (p == LeftStick) return SDLK_F9;  // the CRT look, and the pictures, anywhere
+  if (p == RightStick) return SDLK_F10;
+  const auto either = [p](Pad a, Pad b) { return p == a || p == b; };
+  if (!intro_ && !table_) {  // the questions before the game
+    if (either(South, Start)) return SDLK_RETURN;
+    if (either(East, Back)) return SDLK_ESCAPE;
+    return either(Up, Down) || either(Left, Right) ? SDLK_DOWN : 0;
+  }
+  if (intro_) {
+    if (intro_->choosingOptions()) {
+      if (p == Up) return SDLK_UP;
+      if (p == Down) return SDLK_DOWN;
+      return p == South ? SDLK_RETURN : either(East, Back) || p == Start ? SDLK_ESCAPE : 0;
+    }
+    if (either(Up, Left) || either(Down, Right)) intro_->pick(either(Up, Left) ? -1 : 1);
+    if (p == South) intro_->playPicked();
+    return p == East ? SDLK_SPACE : p == Start ? SDLK_F5 : p == Back ? SDLK_ESCAPE : 0;
+  }
+  if (replaying_) return either(East, Back) ? SDLK_ESCAPE : 0;
+  if (table_->askingOnline() || table_->askingQuit()) return p == South ? SDLK_Y : either(East, Back) ? SDLK_N : 0;
+  if (table_->askingName()) {  // a letter chosen, then typed
+    if (p == South && letter_) return SDLK_A + (letter_ - 'A');
+    const int by = either(Up, Right) ? 1 : either(Down, Left) ? -1 : 0;
+    if (by || p == South) letter_ = letter_ ? static_cast<u8>('A' + (letter_ - 'A' + by + 26) % 26) : 'A';
+    return 0;
+  }
+  if (table_->paused()) {
+    switch (p) {
+      case West: return SDLK_A;  // the angle, the scrolling, the size of screen, the music
+      case North: return SDLK_S;
+      case South: return SDLK_R;
+      case East: return SDLK_M;
+      case Up: return SDLK_UP;
+      case Down: return SDLK_DOWN;
+      case Start: return SDLK_P;
+      case Back: return SDLK_ESCAPE;
+      default: return 0;
+    }
+  }
+  switch (p) {
+    case LeftShoulder: case LeftTrigger: return SDLK_LSHIFT;
+    case RightShoulder: case RightTrigger: return SDLK_RSHIFT;
+    case South: case Down: return SDLK_DOWN;
+    case East: case Flick: return SDLK_SPACE;
+    case Start: return table_->waiting() ? SDLK_RETURN : SDLK_P;
+    case North: return SDLK_RETURN;  // another player
+    case Back: return SDLK_ESCAPE;
+    default: return 0;
+  }
 }
 
 void App::handleKey(const SDL_Event& e) {
@@ -782,6 +842,15 @@ void App::update(double dt) {
       // the moment this frame was due, which its sounds keep to however late it is run
       table_->stampSound(now_ - clock_);
       table_->frame();
+      // what happened, felt in the hands: the strongest of it
+      if (const u8 f = table_->takeFelt(); f && !replaying_) {
+        using E = encore::Engine;
+        if (f & E::feltTilt) pads_.rumble(1.0f, 0.7f, 500);
+        else if (f & E::feltLaunch) pads_.rumble(0.9f, 0.6f, 250);
+        else if (f & E::feltNudge) pads_.rumble(0.7f, 0.3f, 100);
+        else if (f & E::feltKick) pads_.rumble(0.6f, 0.35f, 150);
+        else pads_.rumble(0.35f, 0.2f, 120);
+      }
       if (replaying_) {
         ++replayFrame_;
         const bool filmed =
@@ -1057,6 +1126,8 @@ void App::render() {
   if (table_) {
     table_->ballTrail = ballTrail_;
     table_->dotMatrixTop = dotMatrixTop_;
+    if (!table_->askingName()) letter_ = 0;
+    table_->offeredLetter = !letter_ ? u8{0} : SDL_GetTicks() / 300 % 2 ? letter_ : u8{' '};  // (blinking)
     table_->draw(frame_.data(), colors.data(), hd);
   }
   else if (intro_)
@@ -1154,6 +1225,7 @@ int App::run() {
     systemKeys(false);
     reportError(e.what());
     audio_.close();
+    pads_.close();
     SDL_Quit();
     return 1;
   }
@@ -1161,6 +1233,7 @@ int App::run() {
   systemKeys(false);
   audio_.setSource({});
   audio_.close();
+  pads_.close();
   SDL_Quit();
   return 0;
 }

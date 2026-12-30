@@ -34,6 +34,7 @@ Engine::Engine(ByteView prg, int table) : Program(prg, table) {
 }
 
 void Engine::effect(u16 record) {
+  if (record == at::soundFlipper) felt |= feltFlipper;
   sound->effect(B(record), B(record, 1), 0, static_cast<u8>(B(record, 3) + 1));
 }
 
@@ -486,8 +487,10 @@ void Engine::nudgeKey() {
   if (B(at::ballUntouched) != kSet && B(at::tilted) != kSet && B(at::ballLost) != kSet && CB(at::nudgeHeld) != kSet) {
     W(at::tiltCounter) += 0x3c;
     CB(at::nudgeHeld) = kSet;
+    felt |= feltNudge;
     if (W(at::tiltCounter) > 0x78) {
       B(at::tilted) = kSet;
+      felt |= feltTilt;
       todo(at::tableTilt);
     } else if (W(at::tiltCounter) > 0x3c) {
       todo(at::tableTiltWarning);

@@ -160,6 +160,23 @@ after five Shifts) wait until you pause.
 | <kbd>0</kbd> | remastered, DOS or Amiga sound (AUDIO MIX in the options) |
 | <kbd>F11</kbd> | full screen or window (on a Mac, <kbd>⌘</kbd> <kbd>F</kbd> too) |
 
+**With a controller**
+
+Any controller SDL knows plays, plugged in at any time; a game pauses if it goes away. Buttons
+are named by where they are on an Xbox controller.
+
+| Where | Buttons |
+| --- | --- |
+| Menu | D-pad chooses a table, A plays it, B the high scores, Start the options, Back quits |
+| Options | D-pad up and down, A changes, B goes back |
+| At a table | LB / LT and RB / RT flippers, A or D-pad down plunger, B or a flick of the right stick nudges, Start starts a game and then pauses it, Y adds a player, Back gives up |
+| Paused | X angle, Y scrolling, A resolution, B music, D-pad scrolls, Start back to the game |
+| Questions | A yes, B no |
+| Initials | D-pad chooses a letter, A enters it |
+| Any time | left stick pressed: CRT look, right stick pressed: redrawn or original pictures |
+
+It rumbles for the bumpers and slingshots, the flippers, the launch, nudges and a tilt.
+
 ## First run on macOS and Windows
 
 The game isn't signed with a paid developer certificate, so the first time you open it your
