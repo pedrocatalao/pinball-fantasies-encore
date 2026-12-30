@@ -277,6 +277,13 @@ Front::Action Front::frame() {
   selectTop_ = splitPalette_ ? 1 : colourSelect_;
   midFrameCallback();
   selectBottom_ = colourSelect_;
+  // the banners a controller has not chosen dimmed, the chosen one at full, over a sixth of a second
+  constexpr float kDim = 0.45f, kStep = (1.0f - kDim) / 10.0f;
+  const bool choosing = picked_ >= 0 && mode_ == Mode::Planar240 && showing_ == Showing::Banners;
+  for (int t = 0; t < 4; ++t) {
+    const float to = !choosing || t == picked_ ? 1.0f : kDim;
+    lit_[static_cast<std::size_t>(t)] += std::clamp(to - lit_[static_cast<std::size_t>(t)], -kStep, kStep);
+  }
   return std::exchange(action_, {});
 }
 
@@ -1212,8 +1219,12 @@ Front::Task Front::main() {
 // ---------------------------------------------------------------------------------------
 // the screen
 // ---------------------------------------------------------------------------------------
+bool Front::bannersStill() const {
+  return (start_ == 0 || start_ == kPage1) && shownWidth_ >= kWidth && bannerTop_[0];
+}
+
 bool Front::pickShown() const {
-  const bool still = (start_ == 0 || start_ == kPage1) && shownWidth_ >= kWidth && bannerTop_[0];
+  const bool still = bannersStill();
   const bool pairUp = tall() || picked_ / 2 == (const_cast<Front*>(this)->dsw(var::tablePair) == kPair34 ? 1 : 0);
   return picked_ >= 0 && mode_ == Mode::Planar240 && showing_ == Showing::Banners && still && pairUp;
 }
@@ -1265,17 +1276,32 @@ void Front::draw(u8* frame, Rgb* colours, HdFrame* hd) const {
       }
     }
   }
-  if (pickShown()) {  // the frame round the table a controller has chosen, in a colour the menu has spare
-    static constexpr int kBanner[4] = {12, 132, 252, 372};  // (as drawTallMenu has them)
-    const int top = 2 * (tall() ? kBanner[picked_] : picked_ % 2 ? 135 : 10);
+  // The banners a controller has not chosen, dimmed (lit_). In HD each is its own picture, faded
+  // as it is. Tall, each has its own sixteen colours, darkened. Otherwise a banner shares its
+  // colours with the panel beside it: its dots are drawn instead with a copy of them, darkened,
+  // among the colours the menu leaves spare (0x80 on for the upper banner, 0xc0 for the lower).
+  const bool pairOf34 = const_cast<Front*>(this)->dsw(var::tablePair) == kPair34;
+  for (std::size_t t = 0; t < 4; ++t) {
+    const float lit = lit_[t];
+    if (lit >= 1.0f || mode_ != Mode::Planar240 || showing_ != Showing::Banners) continue;
+    if (hd) hd->fade[static_cast<std::size_t>(HdPicture::Table1) + t] *= lit;
+    auto dim = [lit](Rgb c) {
+      return Rgb{static_cast<u8>(static_cast<float>(c.r) * lit), static_cast<u8>(static_cast<float>(c.g) * lit),
+                 static_cast<u8>(static_cast<float>(c.b) * lit)};
+    };
+    if (tall()) {
+      for (std::size_t i = 0; i < 16; ++i) colours[0x40 + t * 16 + i] = dim(colours[0x40 + t * 16 + i]);
+      continue;
+    }
+    if (t / 2 != (pairOf34 ? 1u : 0u) || !bannersStill()) continue;  // (not up, or moving)
+    const std::size_t spare = t % 2 ? 0xc0 : 0x80;
+    for (std::size_t i = 0; i < 0x40; ++i) colours[spare + i] = dim(colours[i]);
+    const int top = 2 * (t % 2 ? 135 : 10);
     for (int y = top; y < top + 190; ++y)
       for (int x = 160; x < 600; ++x) {
-        if (y >= top + 4 && y < top + 186 && x >= 164 && x < 596) continue;
-        const auto at = static_cast<std::size_t>(y) * kWidth + static_cast<std::size_t>(x);
-        frame[at] = 0xff;
-        if (hd) hd->map[at] = HdPixel{};
+        u8& dot = frame[static_cast<std::size_t>(y) * kWidth + static_cast<std::size_t>(x)];
+        dot = static_cast<u8>(spare | (dot & 0x3f));
       }
-    colours[0xff] = Rgb{static_cast<u8>(0xff * level_), static_cast<u8>(0xe0 * level_), static_cast<u8>(0x40 * level_)};
   }
 }
 

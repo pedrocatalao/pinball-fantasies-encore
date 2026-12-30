@@ -368,6 +368,10 @@ class Front {
   int picked_ = -1;  ///< the table a controller has chosen, 0 to 3; -1 for none yet
   bool inOptions_ = false;
   bool pickShown() const;  ///< its banner is up and still
+  bool bannersStill() const;  ///< the banners up, not moving
+  /// Each table's banner, as bright as it is now: full for the one a controller has chosen (and
+  /// for all while none is), dimmed for the others, easing from one to the other.
+  std::array<float, 4> lit_{1.0f, 1.0f, 1.0f, 1.0f};
   std::array<bool, 96> bannerTop_{}, bannerBottom_{};
   int stripWidth_ = 0, stripHeight_ = 0;
   bool lastWasScores_ = false;     ///< the page shown last was one of best scores
