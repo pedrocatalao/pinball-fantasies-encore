@@ -754,6 +754,10 @@ Front::Task Front::closePage() {
 /// cs:3218: a page of text in place of the banners: the best scores of the two tables just
 /// shown, or the next of the pages about the game.
 Front::Task Front::page() {
+  // (amended) a controller's choice is let go, so that the banners come back all as bright, and
+  // a press of the controller's while the page is up brings them back at once
+  picked_ = -1;
+  inPage_ = true;
   co_await rubOutBanners();
   writeMode_ = 0;
   sendColours(palette::bottom, pictures::table1);
@@ -807,6 +811,7 @@ Front::Task Front::page() {
   launch_ = -1;
   for (int left = 0x1a4; left > 0; --left) {
     co_await nextFrame();
+    if (leavePage_) break;
     const u8 k = takeKey();
     if (k == scan::escape || k == scan::enter || k == scan::space) break;
     if (k >= scan::f1 && k <= scan::f4) {
@@ -821,6 +826,7 @@ Front::Task Front::page() {
   }
   co_await closePage();
   showing_ = Showing::Banners;
+  inPage_ = leavePage_ = false;
 }
 
 void Front::optionText(int row, u16& words) {
@@ -1233,6 +1239,7 @@ void Front::pick(int by) {
   const int first = tall() || dsw(var::tablePair) != kPair34 ? 0 : 2;  // the first banner up
   if (!pickShown()) {
     picked_ = picked_ < 0 ? first : tall() ? picked_ : first + picked_ % 2;
+    leavePage_ = inPage_;
     return;
   }
   picked_ = (picked_ + by + 4) % 4;

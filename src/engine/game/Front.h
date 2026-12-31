@@ -152,7 +152,7 @@ class Front {
   void key(Key key, bool down);
   /// A controller's choice of table, framed on its banner: moved on by `by`, the other two
   /// banners brought up when it goes to one of theirs. While it is not to be seen (the first
-  /// time, on a page), it is only put where the banners are.
+  /// time, on a page), it is only put where the banners are, and a page is ended there and then.
   void pick(int by);
   /// The table chosen played, if it is to be seen (else as pick(0)).
   void playPicked();
@@ -365,7 +365,8 @@ class Front {
   // for the tall screen: what the part beside the panel shows, and which rows of the
   // banners have been drawn in
   enum class Showing { Banners, Page, Scores } showing_ = Showing::Banners;
-  int picked_ = -1;  ///< the table a controller has chosen, 0 to 3; -1 for none yet
+  int picked_ = -1;  ///< the table a controller has chosen, 0 to 3; -1 for none yet (again on a page)
+  bool inPage_ = false, leavePage_ = false;  ///< a page of scores or text up; a controller wants it gone
   bool inOptions_ = false;
   bool pickShown() const;  ///< its banner is up and still
   bool bannersStill() const;  ///< the banners up, not moving
